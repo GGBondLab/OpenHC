@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** 车机蓝牙地址的来源顺序与格式整理。地址都是合成值。 */
 class BluetoothAddressPolicyTest {
@@ -26,6 +27,36 @@ class BluetoothAddressPolicyTest {
             "系统属性是占位值时退到手填的",
         )
         assertEquals(BluetoothChoice(null, BluetoothSource.UNAVAILABLE), BluetoothAddressPolicy.chooseForWireless(null, ""))
+    }
+
+    @Test
+    fun wiredFallsBackToTheGeneratedAddressOnlyWhenNothingElseIsUsable() {
+        var asked = 0
+        val generated = { asked++; "06:11:22:33:44:55" }
+        assertEquals(
+            BluetoothChoice("00:11:22:33:44:66", BluetoothSource.MANUAL),
+            BluetoothAddressPolicy.chooseForWired("00:11:22:33:44:55", "00:11:22:33:44:66", generated),
+        )
+        assertEquals(
+            BluetoothChoice("00:11:22:33:44:55", BluetoothSource.SYSTEM_PROPERTY),
+            BluetoothAddressPolicy.chooseForWired("00:11:22:33:44:55", null, generated),
+        )
+        assertEquals(0, asked, "读得到、填了的时候不生成")
+        assertEquals(
+            BluetoothChoice("06:11:22:33:44:55", BluetoothSource.GENERATED),
+            BluetoothAddressPolicy.chooseForWired("02:00:00:00:00:00", "", generated),
+        )
+    }
+
+    @Test
+    fun generatedAddressesAreLocallyAdministeredUnicastAndNeverThePlaceholder() {
+        val address = BluetoothAddressPolicy.generate(byteArrayOf(0x01, 0x23, 0x45, 0x67, 0x89.toByte(), 0xAB.toByte()))
+        assertEquals("02:23:45:67:89:AB", address)
+        assertTrue(BluetoothAddressPolicy.isLocallyAdministered(address))
+        assertEquals("FE:FF:FF:FF:FF:FF", BluetoothAddressPolicy.generate(ByteArray(6) { 0xFF.toByte() }))
+        // 全 0 会变成占位值 02:00:00:00:00:00，要换掉。
+        assertEquals("02:00:00:00:00:01", BluetoothAddressPolicy.generate(ByteArray(6)))
+        assertEquals("02:00:00:00:00:01", BluetoothAddressPolicy.normalize(BluetoothAddressPolicy.generate(ByteArray(6))))
     }
 
     @Test

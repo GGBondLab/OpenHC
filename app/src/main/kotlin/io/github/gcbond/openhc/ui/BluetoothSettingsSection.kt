@@ -40,7 +40,7 @@ internal fun BluetoothAddressSection(settings: AppSettings, systemBluetoothAddre
         description = when (current.source) {
             BluetoothSource.SYSTEM_PROPERTY -> stringResource(R.string.settings_bt_current_property, address ?: "")
             BluetoothSource.MANUAL -> stringResource(R.string.settings_bt_current_manual, address ?: "")
-            BluetoothSource.UNAVAILABLE -> stringResource(R.string.settings_bt_current_unavailable)
+            BluetoothSource.UNAVAILABLE, BluetoothSource.GENERATED -> stringResource(R.string.settings_bt_current_unavailable)
         } + "\n" + stringResource(R.string.settings_bt_hint),
         valueColor = if (address == null) Palette.Warn else Palette.Text,
         monospace = address != null,

@@ -324,7 +324,10 @@ class ConnectionController(context: Context) {
         } catch (e: IOException) {
             return block(Notice.TrustStoreUnavailable(e.message ?: e.javaClass.simpleName))
         }
-        val bluetooth = BluetoothAddressPolicy.choose(DeviceInfo.systemBluetoothAddress(), settings.manualBluetoothAddress)
+        // 读不到也没手填时用本机生成的固定地址：按占位地址算身份，手机免码回连会一直验签失败。
+        val bluetooth = BluetoothAddressPolicy.chooseForWired(
+            DeviceInfo.systemBluetoothAddress(), settings.manualBluetoothAddress, settings::generatedBluetoothAddress,
+        )
         val fullScreen = settings.fullScreen
         val display = try {
             DisplayPlan.resolve(

@@ -2,7 +2,10 @@ package io.github.gcbond.openhc.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.gcbond.openhc.connection.BluetoothAddressPolicy
+import io.github.gcbond.openhc.connection.BluetoothSource
 import io.github.gcbond.openhc.connection.DisplayPlan
+import java.security.SecureRandom
 
 /**
  * 应用设置（SharedPreferences）。连接相关的几项在下一次连接开始时读。任意线程可读写。
@@ -27,6 +30,18 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_RESOLUTION, DisplayPlan.DEFAULT_RESOLUTION).takeIf { it in DisplayPlan.RESOLUTION_CHOICES }
             ?: DisplayPlan.DEFAULT_RESOLUTION
         set(value) = prefs.edit { putInt(KEY_RESOLUTION, value) }
+
+    /**
+     * 有线用的本机固定蓝牙地址（系统里读不到、也没手填时用，见 [BluetoothSource.GENERATED]）：第一次要用时生成并存下，
+     * 之后一直不变。
+     */
+    @Synchronized
+    fun generatedBluetoothAddress(): String {
+        BluetoothAddressPolicy.normalize(prefs.getString(KEY_GENERATED_BT, null))?.let { return it }
+        val generated = BluetoothAddressPolicy.generate(ByteArray(6).also { SecureRandom().nextBytes(it) })
+        prefs.edit(commit = true) { putString(KEY_GENERATED_BT, generated) }
+        return generated
+    }
 
     var manualBluetoothAddress: String?
         get() = prefs.getString(KEY_MANUAL_BT, null)?.takeIf { it.isNotBlank() }
@@ -66,6 +81,7 @@ class AppSettings(context: Context) {
         const val KEY_UI_SCALE = "ui_scale_percent"
         const val KEY_RESOLUTION = "resolution_percent"
         const val KEY_MANUAL_BT = "manual_bluetooth_address"
+        const val KEY_GENERATED_BT = "generated_bluetooth_address"
         const val KEY_USB_ATTACH_ACCEPTED = "usb_attach_accepted"
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
