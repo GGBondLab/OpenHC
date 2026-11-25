@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 仅调试构建：WiFi 低延迟锁试验（DebugOverrides.holdWifiLowLatency）要它。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application>
         <!--
             仅调试构建：投屏画面与触控的演示。不连手机，播放运行时现生成的合成码流，

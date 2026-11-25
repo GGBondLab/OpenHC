@@ -1,5 +1,10 @@
 package io.github.gcbond.openhc.wireless
 
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
+import io.github.gcbond.openhc.platform.log.Log
+
 /**
  * 仅调试构建：无线连接的试验开关，用 adb 设系统属性，下次连接时生效。正式包里是同名的空实现，开关恒为关。
  */
@@ -22,6 +27,34 @@ internal object DebugOverrides {
      * 超上限就丢、不变速），和新做法对照。清空恢复新做法。下次连接生效。
      */
     val legacyAudioBuffer: Boolean get() = property("debug.openhc.audio_legacy") == "1"
+
+    /**
+     * `adb shell setprop debug.openhc.wifi_lock 1`：无线连接期间拿一把 WiFi 锁（安卓 10 起低延迟档，更早高性能档），
+     * 关掉车机 WiFi 的省电，看画面、声音会不会更稳。车机当热点或直连组主时作用可能很小，也挡不住扫描。下次连接生效。
+     * 返回的对象关掉时放锁；没开或拿不到时返回 null。
+     */
+    fun holdWifiLowLatency(context: Context, label: String): AutoCloseable? {
+        if (property("debug.openhc.wifi_lock") != "1") return null
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        return try {
+            val lock = wifi.createWifiLock(mode, "OpenHC-$label")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            Log.i("OpenHC-Wireless", "$label 拿着 WiFi 锁（${if (mode == WifiManager.WIFI_MODE_FULL_LOW_LATENCY) "低延迟" else "高性能"}档，调试试验）")
+            AutoCloseable {
+                try {
+                    lock.release()
+                } catch (e: RuntimeException) {
+                    // 已经放过。
+                }
+            }
+        } catch (e: RuntimeException) {
+            Log.w("OpenHC-Wireless", "$label 拿不到 WiFi 锁：${e.javaClass.simpleName}")
+            null
+        }
+    }
 
     /** 调试构建里主界面收到的每个按键都记进日志，看方向盘各键的键码。 */
     const val logAllKeys: Boolean = true
