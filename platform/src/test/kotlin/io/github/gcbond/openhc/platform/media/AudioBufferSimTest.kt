@@ -48,6 +48,7 @@ class AudioBufferSimTest {
             startWindowMillis = tuning.effectiveStartWindowMillis.toLong(),
             steadyTrim = tuning.steadyTrim,
             startTrimAfterIdleMillis = tuning.startTrimAfterIdleMillis.toLong(),
+            overflowToFrames = tuning.overflowToFrames(RATE),
             clockNanos = { now * 1_000_000L },
         )
         fun arrival(generatedAt: Int): Int {
@@ -163,6 +164,38 @@ class AudioBufferSimTest {
         val settled = keepLate.targetTotalMillis + DriftController.DEADBAND_MILLIS.toInt() + TRACK_MILLIS + 20
         assertTrue(run.endLatencyMillis <= settled, "安静下来以后收回到目标附近：$run")
         assertTrue(noDrift.endLatencyMillis > keepLate.targetTotalMillis + 500, "不变速时延迟一直停在高处：$noDrift")
+    }
+
+    @Test
+    fun aShortPauseFollowedByPreRollRaisesLatencyOnlyUntilItIsWonBack() {
+        // 手机停发 0.8 秒（例如切歌）再一口气补发 500ms：不到 2 秒，按晚到的数据留着，延迟先升后收。
+        val run = simulate(keepLate, emptyList(), 300_000, pauseAt = 30_000, pauseMillis = 800, burstAfterPauseMillis = 500)
+        println("停 0.8 秒后补发 500ms：$run")
+        assertTrue(run.maxLatencyMillis <= keepLate.targetTotalMillis + 500 + TRACK_MILLIS + 50, "$run")
+        val settled = keepLate.targetTotalMillis + DriftController.DEADBAND_MILLIS.toInt() + TRACK_MILLIS + 20
+        assertTrue(run.endLatencyMillis <= settled, "之后收回：$run")
+    }
+
+    @Test
+    fun aStallLongerThanTwoSecondsIsTreatedAsARestart() {
+        // 网络停 3 秒：分不出是不是手机暂停，按重新开播处理，压回目标、接上现在的声音，不把 3 秒前的旧声音放完。
+        val run = simulate(keepLate, listOf(30_000 to 3_000), 60_000, withDrift = false)
+        println("停 3 秒：$run")
+        assertTrue(run.endLatencyMillis <= keepLate.targetTotalMillis + TRACK_MILLIS + 20, "$run")
+    }
+
+    @Test
+    fun hittingTheCapSkipsAboutASecondNotAllTheWayBack() {
+        // 网络停 1.9 秒（延迟升到约 1.9 秒），10 秒后手机停 0.5 秒又一口气补发 1.5 秒：超过上限（目标 + 2 秒），
+        // 丢到目标 + 1 秒，不丢回目标。
+        val run = simulate(
+            keepLate, listOf(30_000 to 1_900), 60_000, withDrift = false,
+            pauseAt = 40_000, pauseMillis = 500, burstAfterPauseMillis = 1_500,
+        )
+        println("撞上限：$run")
+        assertTrue(run.droppedMillis in 1..1_500, "只丢超出的那部分：$run")
+        assertTrue(run.endLatencyMillis >= keepLate.targetTotalMillis + 900, "留着约 1 秒余量：$run")
+        assertTrue(run.maxLatencyMillis <= keepLate.targetTotalMillis + AudioTuning.LATE_HEADROOM_MILLIS + TRACK_MILLIS + 10, "$run")
     }
 
     @Test

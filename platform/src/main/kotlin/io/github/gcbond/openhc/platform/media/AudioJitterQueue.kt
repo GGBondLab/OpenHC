@@ -9,7 +9,7 @@ import kotlin.concurrent.withLock
  * 播放前的缓冲（纯逻辑，不引用安卓类，可在电脑上测）：生产者（协议线程）[offer]，播放线程 [take]。
  *
  * - **起播**：攒到 [startFrames] 才开始放出数据，之后来多少放多少；
- * - **积压（突发）**：放进来后超过 [maxFrames] 就从最旧的块丢起，丢到不超过 [targetFrames]；
+ * - **积压（突发）**：放进来后超过 [maxFrames] 就从最旧的块丢起，丢到不超过 [overflowToFrames]（默认就是 [targetFrames]）；
  * - **起播突发**：起播（含放空后重新起播）后 [startWindowMillis] 之内，每次取数时队列高于 [targetFrames] 就直接
  *   从最旧的丢起压回目标（丢到不低于目标为止），不等下面的持续时间：手机开播时常一口气补发一批；
  * - **积压（稳态削峰）**：每次取走一块后看队列，仍高于 [targetFrames] 且已经持续 [trimHoldMillis]，就从最旧的丢起，
@@ -33,6 +33,7 @@ class AudioJitterQueue(
     val startWindowMillis: Long = 0,
     val steadyTrim: Boolean = true,
     val startTrimAfterIdleMillis: Long = 0,
+    val overflowToFrames: Int = targetFrames,
     private val clockNanos: () -> Long = System::nanoTime,
 ) {
     class Chunk(val data: ByteArray, val frames: Int)
@@ -67,6 +68,7 @@ class AudioJitterQueue(
         require(startFrames <= targetFrames && targetFrames <= maxFrames) { "要求 起播门槛 ≤ 目标 ≤ 上限" }
         require(trimHoldMillis >= 0 && trimSpacingMillis >= 0 && startWindowMillis >= 0) { "削峰的时间不能为负" }
         require(trimStepFrames > 0) { "每次削峰的帧数必须为正" }
+        require(overflowToFrames in targetFrames..maxFrames) { "超上限时丢到的水位要在目标和上限之间" }
     }
 
     /** 还没被取走的帧数。 */
@@ -110,7 +112,7 @@ class AudioJitterQueue(
         var droppedNow = 0L
         if (buffered > maxFrames) {
             // 从最旧的丢起，至少留下刚放进来的这一块。
-            while (buffered > targetFrames && chunks.size > 1) {
+            while (buffered > overflowToFrames && chunks.size > 1) {
                 val old = chunks.removeFirst()
                 buffered -= old.frames
                 droppedNow += old.frames

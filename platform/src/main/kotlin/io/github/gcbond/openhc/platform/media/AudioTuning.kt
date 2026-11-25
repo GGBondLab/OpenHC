@@ -81,6 +81,10 @@ class AudioTuning(
     fun maxFrames(sampleRate: Int): Int =
         framesFor(sampleRate, if (keepLateData) targetMillis + added + LATE_HEADROOM_MILLIS else maxMillis + added)
 
+    /** 超过硬上限时丢到哪里：留住晚到的数据时只丢到目标之上 [LATE_HEADROOM_MILLIS] 的一半（一次跳约 1 秒），否则丢回目标。 */
+    fun overflowToFrames(sampleRate: Int): Int =
+        framesFor(sampleRate, targetMillis + added + if (keepLateData) LATE_HEADROOM_MILLIS / 2 else 0)
+
     /** 起播窗口照旧；留住晚到的数据时只用在隔了 [IDLE_RESTART_MILLIS] 以上的起播（见 [AudioJitterQueue.startTrimAfterIdleMillis]）。 */
     val effectiveStartWindowMillis: Int get() = startWindowMillis
 

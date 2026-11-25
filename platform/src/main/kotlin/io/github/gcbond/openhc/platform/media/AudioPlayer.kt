@@ -127,6 +127,7 @@ class AudioPlayer(
         startWindowMillis = tuning.effectiveStartWindowMillis.toLong(),
         steadyTrim = tuning.steadyTrim,
         startTrimAfterIdleMillis = tuning.startTrimAfterIdleMillis.toLong(),
+        overflowToFrames = tuning.overflowToFrames(format.sampleRate),
     )
 
     @Volatile
