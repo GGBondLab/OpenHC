@@ -28,20 +28,36 @@ class AudioStreamChoiceTest {
     }
 
     @Test
-    fun onlyMediaAndNavigationTakeTheChosenStream() {
-        val tuning = AudioTuning(mediaStream = 3, navigationStream = 14)
+    fun mediaNavigationAndCallTakeTheChosenStream() {
+        val tuning = AudioTuning(mediaStream = 3, navigationStream = 14, callStream = 3)
         assertEquals(3, tuning.streamFor(AudioUsage.MEDIA))
         assertEquals(14, tuning.streamFor(AudioUsage.NAVIGATION))
+        assertEquals(3, tuning.streamFor(AudioUsage.CALL))
         assertEquals(AudioStreamChoice.AUTO, tuning.streamFor(AudioUsage.ASSISTANT))
-        assertEquals(AudioStreamChoice.AUTO, tuning.streamFor(AudioUsage.CALL))
         assertEquals(AudioStreamChoice.AUTO, tuning.streamFor(AudioUsage.RINGTONE))
-        assertTrue("音乐声道 3 号" in tuning.toString() && "导航声道 14 号" in tuning.toString(), tuning.toString())
+        val text = tuning.toString()
+        assertTrue("音乐声道 3 号" in text && "导航声道 14 号" in text && "通话声道 3 号" in text, text)
+        // 无线垫底时保留通话设置。
+        assertEquals(3, tuning.withCushion(300).streamFor(AudioUsage.CALL))
+    }
+
+    @Test
+    fun callQuieterOnlyScalesTheCall() {
+        assertEquals(1f, AudioTuning().volumeFactor(AudioUsage.CALL))
+        val tuning = AudioTuning(callQuieterDb = 12)
+        assertEquals(0.251f, tuning.volumeFactor(AudioUsage.CALL), 0.001f)
+        for (usage in AudioUsage.values().filter { it != AudioUsage.CALL }) assertEquals(1f, tuning.volumeFactor(usage), usage.label)
+        assertEquals(12, tuning.withCushion(300).callQuieterDb)
+        assertTrue("通话调小 12dB" in tuning.toString(), tuning.toString())
     }
 
     @Test
     fun tuningRejectsStreamNumbersOutOfRange() {
         assertFailsWith<IllegalArgumentException> { AudioTuning(mediaStream = 21) }
         assertFailsWith<IllegalArgumentException> { AudioTuning(navigationStream = -1) }
+        assertFailsWith<IllegalArgumentException> { AudioTuning(callStream = 21) }
+        assertFailsWith<IllegalArgumentException> { AudioTuning(callQuieterDb = -3) }
+        assertFailsWith<IllegalArgumentException> { AudioTuning(callQuieterDb = AudioTuning.MAX_CALL_QUIETER_DB + 1) }
     }
 
     @Test

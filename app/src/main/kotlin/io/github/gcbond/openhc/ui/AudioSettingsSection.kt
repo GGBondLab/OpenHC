@@ -45,7 +45,8 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * 设置页「声音（实验）」一组：总开关、声音延后、导航声道和音乐声道（带试听）、已自动改用 AAC 的手机（可以恢复）。
+ * 设置页「声音（实验）」一组：总开关、声音延后、导航声道、音乐声道和通话声道（带试听）、通话时对方的声音、
+ * 已自动改用 AAC 的手机（可以恢复）。
  * 改动在下次连接时生效。
  */
 @Composable
@@ -56,6 +57,8 @@ internal fun AudioSettingsSection() {
     var delay by remember { mutableIntStateOf(prefs.delayMillis) }
     var navigationStream by remember { mutableIntStateOf(prefs.navigationStream) }
     var mediaStream by remember { mutableIntStateOf(prefs.mediaStream) }
+    var callStream by remember { mutableIntStateOf(prefs.callStream) }
+    var callQuieter by remember { mutableIntStateOf(prefs.callQuieterDb) }
     var fallbacks by remember { mutableStateOf(prefs.pcmFallbacks().records.filter { it.useAac }) }
 
     SettingsGroup(stringResource(R.string.settings_audio)) {
@@ -102,6 +105,30 @@ internal fun AudioSettingsSection() {
         ) {
             mediaStream = it
             prefs.mediaStream = it
+        }
+        StreamRow(
+            title = stringResource(R.string.settings_audio_call_stream),
+            summary = stringResource(R.string.settings_audio_call_stream_summary),
+            description = stringResource(R.string.settings_audio_call_stream_hint),
+            usage = AudioUsage.CALL,
+            selected = callStream,
+            lowLatency = prefs.lowLatency,
+        ) {
+            callStream = it
+            prefs.callStream = it
+        }
+        val quieter = AudioPreferences.CALL_QUIETER_CHOICES
+        ChoiceRow(
+            title = stringResource(R.string.settings_audio_call_quieter),
+            summary = stringResource(R.string.settings_audio_call_quieter_summary),
+            options = quieter.map {
+                if (it == 0) stringResource(R.string.settings_audio_call_quieter_none) else stringResource(R.string.settings_audio_call_quieter_db, it)
+            },
+            selected = quieter.indexOf(callQuieter),
+            description = stringResource(R.string.settings_audio_call_quieter_hint),
+        ) { index ->
+            callQuieter = quieter[index]
+            prefs.callQuieterDb = quieter[index]
         }
         GroupRow {
             RowHeader(stringResource(R.string.settings_audio_fallback_title), stringResource(R.string.settings_audio_fallback_help))

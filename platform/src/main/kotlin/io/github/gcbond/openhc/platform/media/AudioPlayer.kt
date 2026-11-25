@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
  * - **缓冲**（参数见 [AudioTuning]）：先攒够起播门槛再开始放；队列长期高于削峰目标就逐块丢最旧的，突发积压超过上限
  *   一次丢回目标；输出快放空（欠载，包括手机暂停播放）时暂停，重新攒够再放。策略在 [AudioJitterQueue]。
  * - **输出**：按 [usage] 设音轨的用途（媒体、导航、提示与语音、通话，见 [AudioUsage.attributes]），音量跟系统对应的那一档走；
- *   设置里给媒体、导航指定了声道号的按号建（[AudioTuning.streamFor]，建音轨见 [PcmTrack]）；
+ *   设置里给媒体、导航、通话指定了声道号的按号建（[AudioTuning.streamFor]，建音轨见 [PcmTrack]）；
  *   安卓 8.0 起按 [AudioTuning.lowLatency] 向系统要低延迟的输出路径。本类不申请音频焦点（见 [AudioFocusController]），
  *   失去焦点时由调用方用 [setVolume] 压低或静音。
  * - **延迟**：播放线程每隔一会儿算一次 [latency]（队列、解码、音轨已写未播、硬件四段），日志用。
@@ -376,7 +376,7 @@ class AudioPlayer(
         val volume = requestedVolume
         if (!force && volume == appliedVolume) return
         try {
-            t.setVolume(volume)
+            t.setVolume(volume * tuning.volumeFactor(usage))
             appliedVolume = volume
         } catch (e: IllegalStateException) {
             // 音轨刚好在释放：下一块数据时再设。

@@ -7,7 +7,8 @@ package io.github.gcbond.openhc.platform.media
  * （起播 60ms、削峰 80ms 在真机上会偶尔放空，所以各加了 20ms。）
  * 「声音延后」[extraDelayMillis] 加在起播门槛、削峰目标和硬上限上：在最低配置之上多攒这么多，声音整体往后挪。
  * 无线垫底 [cushionMillis] 同样加在这三处，见 [withCushion]。
- * 另外带着媒体、导航两路各放到哪个声道（[AudioStreamChoice]，默认自动），建音轨时用（[streamFor]）。
+ * 另外带着媒体、导航、通话各放到哪个声道（[AudioStreamChoice]，默认自动），建音轨时用（[streamFor]）；
+ * 以及通话时对方声音调小多少（[callQuieterDb]，播放器设音量时乘上 [volumeFactor]）。
  */
 class AudioTuning(
     /** 攒够这么多才开始放（欠载后重新起播也用它）。 */
@@ -36,6 +37,10 @@ class AudioTuning(
     val mediaStream: Int = AudioStreamChoice.AUTO,
     /** 导航播报那一路放到哪个声道（[AudioStreamChoice]）。 */
     val navigationStream: Int = AudioStreamChoice.AUTO,
+    /** 通话那一路放到哪个声道（[AudioStreamChoice]）：有的车机按通话属性放没有声音，改走媒体等声道就有。 */
+    val callStream: Int = AudioStreamChoice.AUTO,
+    /** 通话时对方的声音调小多少分贝（0～[MAX_CALL_QUIETER_DB]）：有的车机通话声音太大、发炸。只能调小，音轨音量最大就是原样。 */
+    val callQuieterDb: Int = 0,
 ) {
     init {
         require(startMillis > 0 && startMillis <= targetMillis && targetMillis <= maxMillis) { "要求 0 < 起播 ≤ 削峰目标 ≤ 上限" }
@@ -46,14 +51,21 @@ class AudioTuning(
         require(cushionMillis in 0..MAX_EXTRA_DELAY_MILLIS) { "无线垫底超出范围: $cushionMillis" }
         require(AudioStreamChoice.normalize(mediaStream) == mediaStream) { "音乐声道超出范围: $mediaStream" }
         require(AudioStreamChoice.normalize(navigationStream) == navigationStream) { "导航声道超出范围: $navigationStream" }
+        require(AudioStreamChoice.normalize(callStream) == callStream) { "通话声道超出范围: $callStream" }
+        require(callQuieterDb in 0..MAX_CALL_QUIETER_DB) { "通话调小超出范围: $callQuieterDb" }
     }
 
-    /** 这一路放到哪个声道：只有媒体和导航能指定，提示音、通话、铃声一律自动。 */
+    /** 这一路放到哪个声道：媒体、导航、通话能指定，提示音、铃声一律自动。 */
     fun streamFor(usage: AudioUsage): Int = when (usage) {
         AudioUsage.MEDIA -> mediaStream
         AudioUsage.NAVIGATION -> navigationStream
-        AudioUsage.ASSISTANT, AudioUsage.CALL, AudioUsage.RINGTONE -> AudioStreamChoice.AUTO
+        AudioUsage.CALL -> callStream
+        AudioUsage.ASSISTANT, AudioUsage.RINGTONE -> AudioStreamChoice.AUTO
     }
+
+    /** 这一路音量的固定倍数（0～1）：通话按 [callQuieterDb] 调小，别的都是 1。 */
+    fun volumeFactor(usage: AudioUsage): Float =
+        if (usage == AudioUsage.CALL && callQuieterDb > 0) Math.pow(10.0, -callQuieterDb / 20.0).toFloat() else 1f
 
     fun startFrames(sampleRate: Int): Int = framesFor(sampleRate, startMillis + added)
 
@@ -69,7 +81,7 @@ class AudioTuning(
      */
     fun withCushion(millis: Int): AudioTuning = AudioTuning(
         startMillis, targetMillis, maxMillis, trimHoldMillis, trimSpacingMillis, trimStepMillis, startWindowMillis,
-        trackMillis, extraDelayMillis, millis, lowLatency, mediaStream, navigationStream,
+        trackMillis, extraDelayMillis, millis, lowLatency, mediaStream, navigationStream, callStream, callQuieterDb,
     )
 
     fun trimStepFrames(sampleRate: Int): Int = framesFor(sampleRate, trimStepMillis)
@@ -82,10 +94,12 @@ class AudioTuning(
         "上限 ${maxMillis + added}ms、音轨约 ${trackMillis}ms、声音延后 +${extraDelayMillis}ms、" +
         (if (cushionMillis > 0) "无线垫底 +${cushionMillis}ms、" else "") +
         "低延迟输出${if (lowLatency) "开" else "关"}、音乐声道 ${AudioStreamChoice.label(mediaStream)}、" +
-        "导航声道 ${AudioStreamChoice.label(navigationStream)}"
+        "导航声道 ${AudioStreamChoice.label(navigationStream)}、通话声道 ${AudioStreamChoice.label(callStream)}" +
+        (if (callQuieterDb > 0) "、通话调小 ${callQuieterDb}dB" else "")
 
     companion object {
         const val MAX_EXTRA_DELAY_MILLIS = 1_000
+        const val MAX_CALL_QUIETER_DB = 30
 
         /** 毫秒换算成帧（向下取整，至少 1 帧）。 */
         fun framesFor(sampleRate: Int, millis: Int): Int = maxOf(1, (sampleRate.toLong() * millis / 1000).toInt())

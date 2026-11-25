@@ -65,6 +65,16 @@ class AudioPreferences(context: Context) {
         get() = AudioStreamChoice.normalize(prefs.getInt(KEY_NAVIGATION_STREAM, AudioStreamChoice.AUTO))
         set(value) = prefs.edit { putInt(KEY_NAVIGATION_STREAM, AudioStreamChoice.normalize(value)) }
 
+    /** 通话那一路放到车机的哪个声道：自动（默认）或 1～20 号，见 [AudioStreamChoice]。 */
+    var callStream: Int
+        get() = AudioStreamChoice.normalize(prefs.getInt(KEY_CALL_STREAM, AudioStreamChoice.AUTO))
+        set(value) = prefs.edit { putInt(KEY_CALL_STREAM, AudioStreamChoice.normalize(value)) }
+
+    /** 通话时对方的声音调小多少分贝：默认 0（原样），只认 [CALL_QUIETER_CHOICES] 里的值，别的按 0。 */
+    var callQuieterDb: Int
+        get() = prefs.getInt(KEY_CALL_QUIETER, 0).takeIf { it in CALL_QUIETER_CHOICES } ?: 0
+        set(value) = prefs.edit { putInt(KEY_CALL_QUIETER, if (value in CALL_QUIETER_CHOICES) value else 0) }
+
     /** 车机麦克风交给手机（打电话、语音助手）。默认开；没有录音权限时照样不声明。 */
     var micEnabled: Boolean
         get() = prefs.getBoolean(KEY_MIC_ENABLED, true)
@@ -127,17 +137,22 @@ class AudioPreferences(context: Context) {
         null
     }
 
-    /** 下一次连接的播放参数：缓冲默认最低，加上声音延后；音乐、导航各放到哪个声道。 */
+    /** 下一次连接的播放参数：缓冲默认最低，加上声音延后；音乐、导航、通话各放到哪个声道，通话对方的声音调小多少。 */
     fun playbackTuning(): AudioTuning = AudioTuning(
         extraDelayMillis = delayMillis,
         lowLatency = lowLatency,
         mediaStream = mediaStream,
         navigationStream = navigationStream,
+        callStream = callStream,
+        callQuieterDb = callQuieterDb,
     )
 
     companion object {
         /** 设置页给的「声音延后」档位（毫秒），0 是最低。 */
         val DELAY_CHOICES = listOf(0, 50, 100, 150, 200, 300)
+
+        /** 设置页给的「通话时对方的声音」档位：调小多少分贝，0 是原样。 */
+        val CALL_QUIETER_CHOICES = listOf(0, 4, 8, 12, 16)
 
         /** 记录的读改写在协议线程和界面线程上都会发生。 */
         private val LOCK = Any()
@@ -153,6 +168,8 @@ class AudioPreferences(context: Context) {
         private const val KEY_LOW_LATENCY = "debug_low_latency"
         private const val KEY_MEDIA_STREAM = "media_stream"
         private const val KEY_NAVIGATION_STREAM = "navigation_stream"
+        private const val KEY_CALL_STREAM = "call_stream"
+        private const val KEY_CALL_QUIETER = "call_quieter_db"
         private const val KEY_MIC_ENABLED = "mic_enabled"
         private const val KEY_MIC_PROFILE = "debug_mic_profile"
         private const val KEY_MIC_ASKED = "mic_permission_asked"
