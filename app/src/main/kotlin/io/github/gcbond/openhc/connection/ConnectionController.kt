@@ -426,7 +426,11 @@ class ConnectionController(context: Context) {
         val runner: SocketRunner = SocketRunner(
             session,
             { event -> onProtocolEvent(this, event) },
-            SocketRunner.Options(threadName = "OpenHC-Session-$id", log = { Log.i(TAG_SESSION, "[$id] $it") }),
+            SocketRunner.Options(
+                threadName = "OpenHC-Session-$id",
+                log = { Log.i(TAG_SESSION, "[$id] $it") },
+                onThreadStart = SessionThreadPriority::apply,
+            ),
         )
 
         init {
