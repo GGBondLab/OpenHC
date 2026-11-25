@@ -11,7 +11,8 @@ import io.github.gcbond.openhc.core.hisight.HiSightInput
  * - 播放控制命令（[onCommand]）：媒体按钮会话的「播放、暂停、下一首……」，没有按下抬起之分，合成一对。
  *
  * 规则：
- * - 只管 [KEY_CODES] 里的媒体键，别的键不处理（交还系统）。
+ * - 只管 [KEY_CODES] 里的媒体键和 [voiceKeys] 里的键，别的键不处理（交还系统）。[voiceKeys] 里的键发给手机时换成
+ *   「语音助手」键 [KEYCODE_VOICE_ASSIST]（例如方向盘语音键唤起手机的语音助手），默认没有。
  * - 没有能发键的连接（[ready] 为 false）时不处理，车机自己的媒体照常。
  * - 按下照转；自动重复的按下不转，但算处理过（不让系统再派一次）。同一个键还没抬起又来一次按下：先补抬起再按下。
  * - 抬起只在转过它的按下时才转；孤立的抬起（它的按下给了系统）交还系统，让系统那边的按下、抬起配成对。
@@ -54,6 +55,12 @@ class MediaKeyForwarder {
             }
         }
 
+    /** 当「语音键」用的车机键码：发给手机时换成 [KEYCODE_VOICE_ASSIST]。默认空，不转。 */
+    var voiceKeys: Set<Int> = emptySet()
+
+    /** 这个键归不归本类管（媒体键或语音键）。 */
+    fun accepts(keyCode: Int): Boolean = keyCode in KEY_CODES || keyCode in voiceKeys
+
     private val pressed = LinkedHashSet<Int>()
 
     /** 最近处理过的按键事件，用来认出从两个入口各来一次的同一个事件。 */
@@ -61,7 +68,11 @@ class MediaKeyForwarder {
 
     /** 一个按键事件：[down] 按下或抬起，[repeatCount] 自动重复次数，[eventTime] 事件时间（同一事件两个入口相同）。 */
     fun onKey(keyCode: Int, down: Boolean, repeatCount: Int, eventTime: Long): Result {
-        if (keyCode !in KEY_CODES) return Result(false, emptyList(), "不是媒体键")
+        val sent = when (keyCode) {
+            in KEY_CODES -> keyCode
+            in voiceKeys -> KEYCODE_VOICE_ASSIST
+            else -> return Result(false, emptyList(), "不是媒体键")
+        }
         if (!ready) return Result(false, emptyList(), "没有能发键的连接，交还系统")
         val id = Triple(keyCode, down, eventTime)
         if (id in recent) return Result(true, emptyList(), "同一事件已从另一个入口处理过")
@@ -70,13 +81,13 @@ class MediaKeyForwarder {
         if (down) {
             if (repeatCount > 0) return Result(true, emptyList(), "自动重复，不转")
             val keys = ArrayList<HiSightInput.Key>(2)
-            if (keyCode in pressed) keys += key(HiSightInput.Key.Action.UP, keyCode)
-            keys += key(HiSightInput.Key.Action.DOWN, keyCode)
+            if (keyCode in pressed) keys += key(HiSightInput.Key.Action.UP, sent)
+            keys += key(HiSightInput.Key.Action.DOWN, sent)
             pressed += keyCode
             return Result(true, keys, if (keys.size == 2) "上一次没抬起，先补抬起" else "转发")
         }
         if (!pressed.remove(keyCode)) return Result(false, emptyList(), "没转过它的按下，交还系统")
-        return Result(true, listOf(key(HiSightInput.Key.Action.UP, keyCode)), "转发")
+        return Result(true, listOf(key(HiSightInput.Key.Action.UP, sent)), if (sent == keyCode) "转发" else "转成${label(sent)}发给手机")
     }
 
     /** 一个播放控制命令：合成「按下 + 抬起」。 */
@@ -98,6 +109,7 @@ class MediaKeyForwarder {
         const val KEYCODE_MEDIA_FAST_FORWARD = 90
         const val KEYCODE_MEDIA_PLAY = 126
         const val KEYCODE_MEDIA_PAUSE = 127
+        const val KEYCODE_VOICE_ASSIST = 231
 
         /** 转给手机的媒体键（安卓键码）。 */
         val KEY_CODES: Set<Int> = setOf(
@@ -118,6 +130,7 @@ class MediaKeyForwarder {
                 KEYCODE_MEDIA_FAST_FORWARD -> "快进"
                 KEYCODE_MEDIA_PLAY -> "播放"
                 KEYCODE_MEDIA_PAUSE -> "暂停"
+                KEYCODE_VOICE_ASSIST -> "语音助手"
                 else -> "键"
             }
             return "$name($keyCode)"
