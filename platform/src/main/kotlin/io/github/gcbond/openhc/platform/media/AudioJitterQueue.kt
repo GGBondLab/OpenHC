@@ -15,6 +15,9 @@ import kotlin.concurrent.withLock
  * - **积压（稳态削峰）**：每次取走一块后看队列，仍高于 [targetFrames] 且已经持续 [trimHoldMillis]，就从最旧的丢起，
  *   每次最多丢约 [trimStepFrames]（至少一块），两次之间至少隔 [trimSpacingMillis]，一点点压回目标，免得听起来
  *   断一大截。看取走之后的低点，正常的一进一出不会触发；
+ * - [startTrimAfterIdleMillis] 大于 0 时，起播压回只用在「上一包到现在隔了至少这么久」的起播（第一次起播、手机暂停或
+ *   换歌之后）：那时一口气来的是手机预先补发的；短暂停顿后放空、补来的是晚到的连续数据，不压回；
+ * - [steadyTrim] 为 false 时不做稳态削峰（交给调用方变速收回）；
  * - **欠载**：播放线程发现输出快放空了调 [onStarved]，回到攒数据的状态，重新攒够 [startFrames] 再放。
  *   手机暂停播放、网络卡顿都会走到这里。
  *
@@ -28,6 +31,8 @@ class AudioJitterQueue(
     val trimSpacingMillis: Long = 200,
     val trimStepFrames: Int = 1,
     val startWindowMillis: Long = 0,
+    val steadyTrim: Boolean = true,
+    val startTrimAfterIdleMillis: Long = 0,
     private val clockNanos: () -> Long = System::nanoTime,
 ) {
     class Chunk(val data: ByteArray, val frames: Int)
@@ -46,6 +51,12 @@ class AudioJitterQueue(
 
     /** 最近一次起播（开始往外放）的时刻；起播窗口过了置 null。 */
     private var releasedAt: Long? = null
+
+    /** 上一包放进来的时刻；还没有过为 null。 */
+    private var lastOfferAt: Long? = null
+
+    /** 这次起播之前隔了多久没来数据，够不够 [startTrimAfterIdleMillis]（决定起播窗口压不压回）。 */
+    private var idleBeforeStart = true
 
     /** 取走之后仍高于目标是从什么时候开始的；不高于目标时为 null。 */
     private var aboveSince: Long? = null
@@ -87,6 +98,12 @@ class AudioJitterQueue(
     }
 
     private fun add(chunk: Chunk): Long {
+        val now = clockNanos()
+        if (!releasing) {
+            val last = lastOfferAt
+            if (last == null || now - last >= TimeUnit.MILLISECONDS.toNanos(startTrimAfterIdleMillis)) idleBeforeStart = true
+        }
+        lastOfferAt = now
         chunks.addLast(chunk)
         val frames = chunk.frames
         buffered += frames
@@ -102,7 +119,8 @@ class AudioJitterQueue(
         }
         if (!releasing && buffered >= startFrames) {
             releasing = true
-            releasedAt = clockNanos()
+            releasedAt = if (idleBeforeStart) now else null
+            idleBeforeStart = false
         }
         if (releasing) ready.signalAll()
         return droppedNow
@@ -156,7 +174,7 @@ class AudioJitterQueue(
 
     /** 取走一块之后：长期高于目标就从最旧的丢起，每次最多约 [trimStepFrames]（至少留一块）。只在持锁时调用。 */
     private fun trimIfStuckHigh() {
-        if (buffered <= targetFrames) {
+        if (!steadyTrim || buffered <= targetFrames) {
             aboveSince = null
             return
         }

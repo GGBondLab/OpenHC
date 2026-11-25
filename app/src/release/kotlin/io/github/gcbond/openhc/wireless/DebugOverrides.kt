@@ -5,4 +5,5 @@ internal object DebugOverrides {
     const val forceRfcommSdp: Boolean = false
     val voiceKeys: Set<Int> = emptySet()
     const val logAllKeys: Boolean = false
+    const val legacyAudioBuffer: Boolean = false
 }

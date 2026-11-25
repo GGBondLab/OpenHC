@@ -124,7 +124,9 @@ class AudioPlayer(
         trimHoldMillis = tuning.trimHoldMillis.toLong(),
         trimSpacingMillis = tuning.trimSpacingMillis.toLong(),
         trimStepFrames = tuning.trimStepFrames(format.sampleRate),
-        startWindowMillis = tuning.startWindowMillis.toLong(),
+        startWindowMillis = tuning.effectiveStartWindowMillis.toLong(),
+        steadyTrim = tuning.steadyTrim,
+        startTrimAfterIdleMillis = tuning.startTrimAfterIdleMillis.toLong(),
     )
 
     @Volatile
@@ -389,7 +391,7 @@ class AudioPlayer(
         if (!playing || queue.bufferedFrames > 0) return
         val head = t.playbackHeadPosition.toLong() and UINT32
         val left = (framesWritten - head) and UINT32
-        if (left > trackRate.toLong() * LOW_WATER_MILLIS / 1000) return
+        if (left > trackRate.toLong() * tuning.lowWaterMillis / 1000) return
         t.pause()
         playing = false
         queue.onStarved()
@@ -550,8 +552,6 @@ class AudioPlayer(
         const val POLL_MILLIS = 10L
         const val LATENCY_REFRESH_NANOS = 250_000_000L
 
-        /** AudioTrack 里剩下不到这么多毫秒、队列又空着，就算放空。 */
-        const val LOW_WATER_MILLIS = 10L
         const val INPUT_TIMEOUT_US = 10_000L
 
         /** 送进一帧后等它解出来的上限。 */

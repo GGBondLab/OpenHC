@@ -17,6 +17,12 @@ internal object DebugOverrides {
     val voiceKeys: Set<Int>
         get() = property("debug.openhc.voice_keys").split(',').mapNotNull { it.trim().toIntOrNull()?.takeIf { code -> code in 1..0xFFFF } }.toSet()
 
+    /**
+     * `adb shell setprop debug.openhc.audio_legacy 1`：无线时音乐、导航两路切回旧的缓冲做法（起播压回、稳态削峰、
+     * 超上限就丢、不变速），和新做法对照。清空恢复新做法。下次连接生效。
+     */
+    val legacyAudioBuffer: Boolean get() = property("debug.openhc.audio_legacy") == "1"
+
     /** 调试构建里主界面收到的每个按键都记进日志，看方向盘各键的键码。 */
     const val logAllKeys: Boolean = true
 

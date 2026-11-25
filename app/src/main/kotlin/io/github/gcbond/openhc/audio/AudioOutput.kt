@@ -21,6 +21,7 @@ import io.github.gcbond.openhc.platform.media.AudioPlayer
 import io.github.gcbond.openhc.platform.media.AudioTuning
 import io.github.gcbond.openhc.platform.media.AudioUsage
 import io.github.gcbond.openhc.settings.AudioPreferences
+import io.github.gcbond.openhc.wireless.DebugOverrides
 import java.io.Closeable
 import java.util.EnumMap
 
@@ -313,7 +314,9 @@ internal class AudioOutput(
         val usage = usageOf(packet.route)
         val stream = Stream(key, usage)
         val cushioned = wireless && (usage == AudioUsage.MEDIA || usage == AudioUsage.NAVIGATION)
-        stream.player = AudioPlayer(format, stream, if (cushioned) tuning.withCushion(WIRELESS_CUSHION_MILLIS) else tuning, usage)
+        // 垫了底的两路留住晚到的数据（调试构建可以用 debug.openhc.audio_legacy 切回旧做法对照）。
+        val keepLate = cushioned && !DebugOverrides.legacyAudioBuffer
+        stream.player = AudioPlayer(format, stream, if (cushioned) tuning.withCushion(WIRELESS_CUSHION_MILLIS, keepLate) else tuning, usage)
         volumes[usage]?.let { stream.player.setVolume(it) }
         streams[key] = stream
         Log.i(
