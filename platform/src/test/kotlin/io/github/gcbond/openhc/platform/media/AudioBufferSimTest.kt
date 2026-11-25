@@ -20,9 +20,10 @@ class AudioBufferSimTest {
         val silentMillis: Int,
         val maxLatencyMillis: Long,
         val endLatencyMillis: Long,
+        val maxSpeed: Double = 1.0,
     ) {
         override fun toString() = "丢 ${droppedMillis}ms，放空 $starvations 次，空白 ${silentMillis}ms，" +
-            "最大延迟 ${maxLatencyMillis}ms，结束时延迟 ${endLatencyMillis}ms"
+            "最大延迟 ${maxLatencyMillis}ms，结束时延迟 ${endLatencyMillis}ms，最快 ${"%.4f".format(java.util.Locale.ROOT, maxSpeed)}"
     }
 
     /** [stalls]：(开始毫秒, 时长毫秒)。[startBurstMillis]：开播时手机先补发的量。 */
@@ -34,6 +35,7 @@ class AudioBufferSimTest {
         pauseAt: Int = -1,
         pauseMillis: Int = 0,
         burstAfterPauseMillis: Int = 0,
+        withDrift: Boolean = true,
     ): Outcome {
         var now = 0L
         val queue = AudioJitterQueue(
@@ -69,7 +71,9 @@ class AudioBufferSimTest {
         var next = 0
         val capacity = RATE / 1000 * TRACK_MILLIS
         val lowWater = RATE / 1000 * tuning.lowWaterMillis
-        var device = 0
+        var device = 0.0
+        val drift = if (tuning.keepLateData && withDrift) DriftController(tuning.targetTotalMillis) else null
+        var maxSpeed = 1.0
         var playing = false
         var started = false
         var starvations = 0
@@ -83,7 +87,9 @@ class AudioBufferSimTest {
             while (true) {
                 if (device + PACKET_FRAMES > capacity) break
                 val chunk = queue.take(0) ?: break
-                device += chunk.frames
+                val speed = drift?.update(queue.bufferedFrames * 1000.0 / RATE, now) ?: 1.0
+                maxSpeed = maxOf(maxSpeed, speed)
+                device += chunk.frames / speed
                 playing = true
                 started = true
             }
@@ -91,17 +97,18 @@ class AudioBufferSimTest {
                 playing = false
                 starvations++
                 queue.onStarved()
+                drift?.onStall(now)
             }
             if (playing) {
-                device = (device - RATE / 1000).coerceAtLeast(0)
+                device = (device - RATE / 1000).coerceAtLeast(0.0)
             } else if (started) {
                 silent++
             }
-            maxLatency = maxOf(maxLatency, (queue.bufferedFrames + device) * 1000 / RATE)
+            maxLatency = maxOf(maxLatency, ((queue.bufferedFrames + device) * 1000 / RATE).toLong())
             now++
         }
         val dropped = queue.droppedFrames + queue.startTrimmedFrames + queue.trimmedFrames
-        return Outcome(dropped * 1000 / RATE, starvations, silent, maxLatency, (queue.bufferedFrames + device) * 1000 / RATE)
+        return Outcome(dropped * 1000 / RATE, starvations, silent, maxLatency, ((queue.bufferedFrames + device) * 1000 / RATE).toLong(), maxSpeed)
     }
 
     private val old = AudioTuning().withCushion(300, keepLate = false)
@@ -116,7 +123,7 @@ class AudioBufferSimTest {
     @Test
     fun lateDataIsKeptInsteadOfDroppedAndRepeatedStallsAreAbsorbed() {
         val before = simulate(old, driveStalls, 270_000, startBurstMillis = 500)
-        val after = simulate(keepLate, driveStalls, 270_000, startBurstMillis = 500)
+        val after = simulate(keepLate, driveStalls, 270_000, startBurstMillis = 500, withDrift = false)
         println("旧做法：$before")
         println("留住晚到的数据：$after")
         assertTrue(before.droppedMillis > 500, "旧做法停顿后会丢：$before")
@@ -144,13 +151,29 @@ class AudioBufferSimTest {
     }
 
     @Test
+    fun theExtraIsWonBackSlowlyOnceTheNetworkCalmsDown() {
+        // 前 4.5 分钟照实测卡顿，之后 5 分钟没有停顿（例如换成车机自带热点）。
+        val run = simulate(keepLate, driveStalls, 570_000, startBurstMillis = 500)
+        val noDrift = simulate(keepLate, driveStalls, 570_000, startBurstMillis = 500, withDrift = false)
+        println("留住 + 变速：$run")
+        println("留住、不变速：$noDrift")
+        assertTrue(run.maxSpeed <= 1.0 + DriftController.MAX_DEVIATION + 1e-9)
+        assertTrue(run.droppedMillis <= noDrift.droppedMillis && run.starvations <= noDrift.starvations, "变速不该多丢、多断：$run")
+        // 队列收回到目标加死区以内；延迟里还有音轨自己的约 80ms。
+        val settled = keepLate.targetTotalMillis + DriftController.DEADBAND_MILLIS.toInt() + TRACK_MILLIS + 20
+        assertTrue(run.endLatencyMillis <= settled, "安静下来以后收回到目标附近：$run")
+        assertTrue(noDrift.endLatencyMillis > keepLate.targetTotalMillis + 500, "不变速时延迟一直停在高处：$noDrift")
+    }
+
+    @Test
     fun withoutStallsBothBehaveTheSame() {
         val before = simulate(old, emptyList(), 60_000)
         val after = simulate(keepLate, emptyList(), 60_000)
         assertEquals(0, before.starvations)
         assertEquals(0, after.starvations)
         assertEquals(0L, after.droppedMillis)
-        assertEquals(before.endLatencyMillis, after.endLatencyMillis)
+        // 新做法在目标上下 50ms 的死区里不变速，延迟和旧做法差不出死区。
+        assertTrue(kotlin.math.abs(before.endLatencyMillis - after.endLatencyMillis) <= DriftController.DEADBAND_MILLIS, "$before / $after")
     }
 
     private companion object {

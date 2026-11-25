@@ -132,6 +132,14 @@ class AudioPlayer(
     @Volatile
     private var closed = false
 
+    /** 留住晚到的数据时按水位小幅变速（[DriftController]），把多出来的延迟慢慢收回、抵掉时钟漂移；别的照旧原样写。 */
+    private val drift = if (tuning.keepLateData) DriftController(tuning.targetTotalMillis) else null
+
+    /** 当前播放速度（1 是原样），给日志看。 */
+    @Volatile
+    var playbackSpeed: Double = 1.0
+        private set
+
     private val thread = Thread({ run() }, "OpenHC-AudioPlayer-${usage.name.lowercase()}")
 
     /** 调用方要的音量（0～1），播放线程发现变了就设到音轨上。 */
@@ -160,6 +168,9 @@ class AudioPlayer(
     /** 送进解码器、解出来的帧数：差值就是还在解码器里的。 */
     private var decoderInFrames = 0L
     private var decoderOutFrames = 0L
+
+    /** 变速用（只在有 [drift] 时有），跟着音轨的声道数建。 */
+    private var converter: PcmRateConverter? = null
 
     /** 最近一次算出的延迟拆分（播放线程约每 250ms 更新一次）；还没开始放时为 null。 */
     @Volatile
@@ -256,6 +267,7 @@ class AudioPlayer(
                     if (playing) decoder?.let { drainQuietly(it, 0L) }
                     checkStarved()
                 } else {
+                    drift?.let { playbackSpeed = it.update(queue.bufferedFrames * 1000.0 / format.sampleRate, nowMillis()) }
                     when (format.encoding) {
                         Encoding.PCM_16 -> writePcm(chunk.data, 0, chunk.data.size)
                         Encoding.AAC -> decode(chunk.data)
@@ -291,6 +303,7 @@ class AudioPlayer(
         }
         val created = built.track
         track = created
+        converter = if (drift != null) PcmRateConverter(channels) else null
         trackRate = sampleRate
         trackChannels = channels
         trackFrameBytes = frameBytes
@@ -345,9 +358,23 @@ class AudioPlayer(
         return if (trackRate == format.sampleRate) frames else frames * trackRate / format.sampleRate
     }
 
-    /** 写一段 16 位小端 PCM；没在放就先开始放（数据已经攒够了才会到这里）。 */
-    private fun writePcm(data: ByteArray, offset: Int, length: Int) {
+    /** 写一段 16 位小端 PCM；没在放就先开始放（数据已经攒够了才会到这里）。有 [converter] 时先按 [playbackSpeed] 变速。 */
+    private fun writePcm(input: ByteArray, inputOffset: Int, inputLength: Int) {
         val t = track ?: return
+        val conv = converter
+        val data: ByteArray
+        val offset: Int
+        val length: Int
+        if (conv != null && inputLength % trackFrameBytes == 0) {
+            length = conv.process(input, inputOffset, inputLength, playbackSpeed)
+            data = conv.output
+            offset = 0
+        } else {
+            data = input
+            offset = inputOffset
+            length = inputLength
+        }
+        if (length == 0) return
         if (!playing) {
             t.play()
             playing = true
@@ -395,6 +422,7 @@ class AudioPlayer(
         t.pause()
         playing = false
         queue.onStarved()
+        drift?.onStall(nowMillis())
         emit(Event.Starved(queue.starvations))
     }
 
@@ -539,6 +567,8 @@ class AudioPlayer(
         }
         t.release()
     }
+
+    private fun nowMillis(): Long = System.nanoTime() / 1_000_000L
 
     private fun emit(event: Event) {
         try {

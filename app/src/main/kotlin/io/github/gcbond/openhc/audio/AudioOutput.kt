@@ -193,7 +193,8 @@ internal class AudioOutput(
                     TAG,
                     "[$attemptId] ${stream.label()}已送进播放器 ${stream.packets} 包（静音 $muted）；${target.latency ?: "延迟还没测到"}；" +
                         "起播压回丢 ${target.startTrimmedMillis}ms，削峰丢 ${target.trimmedMillis}ms（${target.trimmedChunks} 块），" +
-                        "突发超限丢 ${target.droppedMillis}ms，放空 ${target.starvations} 次$underruns",
+                        "突发超限丢 ${target.droppedMillis}ms，放空 ${target.starvations} 次$underruns" +
+                        (if (target.tuning.keepLateData) "，速度 ${"%.4f".format(java.util.Locale.ROOT, target.playbackSpeed)}" else ""),
                 )
             }
         }
