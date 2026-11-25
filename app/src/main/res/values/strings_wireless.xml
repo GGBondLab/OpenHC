@@ -34,7 +34,7 @@
     <string name="wireless_hint_stopping">正在断开连接，请稍候…</string>
 
     <!-- 开始不了的原因 -->
-    <string name="wireless_notice_bt_address">无线连接要用车机真实的蓝牙地址，但没有从系统里读到。请在「设置」里填写车机蓝牙地址（可以在手机蓝牙设置里，已配对的这台车机的详情里查到）。</string>
+    <string name="wireless_notice_bt_address">读不到车机蓝牙地址，无线用不了，可以尝试插线连接。要用无线，在「设置」里填车机蓝牙地址（手机蓝牙设置里，已配对的这台车机的详情里能查到）。</string>
     <string name="wireless_notice_bt_unsupported">这台车机没有蓝牙，用不了无线连接。</string>
     <string name="wireless_notice_bt_off">请先打开车机蓝牙。</string>
     <string name="wireless_notice_hotspot_unsupported">这台车机是安卓 8.0 以下，没有本地热点，用不了无线连接。请插数据线连接。</string>

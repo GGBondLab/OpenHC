@@ -24,7 +24,7 @@
     <string name="wireless_auto_hold_bt_off">车机蓝牙关着：打开后，手机蓝牙连上车机时会自动连接。</string>
     <string name="wireless_auto_hold_permissions">自动连接手机缺权限：点「开始连接」授权。</string>
     <string name="wireless_auto_hold_unsupported">这台车机不支持 BLE 广播：配对过的手机不能自动连上，只能扫码。</string>
-    <string name="wireless_auto_hold_address">读不到车机蓝牙地址，不能自动连接手机。请在「设置」里填写。</string>
+    <string name="wireless_auto_hold_address">读不到车机蓝牙地址，无线用不了，可以尝试插线连接。要用无线，在「设置」里填车机蓝牙地址。</string>
     <string name="wireless_auto_hold_foreground">应用在后台时系统不让开始连接，回到本应用时再连。</string>
     <string name="wireless_auto_hold_failed">这次没能开始连接（原因见日志）。</string>
     <string name="wireless_auto_hold_ready">上车手机蓝牙连上车机、或打开 OpenHC 时，会自动连用无线连过的手机。</string>
