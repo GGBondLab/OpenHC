@@ -36,6 +36,7 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
         when (key) {
             PendingSetting.FPS -> settings.fps.toString()
             PendingSetting.UI_SCALE -> settings.uiScalePercent.toString()
+            PendingSetting.RESOLUTION -> settings.resolutionPercent.toString()
             PendingSetting.CLARITY -> ClarityPreferences(context).clarity.key
             PendingSetting.FULL_SCREEN -> settings.fullScreen.toString()
             PendingSetting.MEDIA_KEYS -> MediaKeyPreferences(context).enabled.toString()
@@ -58,6 +59,7 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
 private fun PendingSetting.label(): Int = when (this) {
     PendingSetting.FPS -> R.string.settings_fps
     PendingSetting.UI_SCALE -> R.string.settings_ui_scale
+    PendingSetting.RESOLUTION -> R.string.settings_resolution
     PendingSetting.CLARITY -> R.string.settings_clarity
     PendingSetting.FULL_SCREEN -> R.string.settings_full_screen
     PendingSetting.MEDIA_KEYS -> R.string.settings_media_keys

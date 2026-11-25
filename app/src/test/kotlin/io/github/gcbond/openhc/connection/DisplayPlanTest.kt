@@ -20,6 +20,26 @@ class DisplayPlanTest {
     }
 
     @Test
+    fun resolutionShrinksTheCanvasKeepingAspectAndElementSize() {
+        // 1920×1080、240 dpi 的屏：75% 画布 1440×810，DPI 跟着降到 180，元素在车机屏上的大小不变。
+        val p75 = DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, resolutionPercent = 75)
+        assertEquals(1440 to 810, p75.width to p75.height)
+        assertEquals(180, p75.dpi)
+        // 50%：960×540、120 dpi；再叠「界面大小」85%：102 dpi。
+        val p50 = DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, uiScalePercent = 85, resolutionPercent = 50)
+        assertEquals(960 to 540, p50.width to p50.height)
+        assertEquals(102, p50.dpi)
+        // 奇数边长向下取偶数；设置页显示的和声明的一致。
+        val odd = screen.copy(width = 1920, height = 990)
+        assertEquals(1440 to 742, DisplayPlan.canvasFor(odd, 75))
+        val declared = DisplayPlan.resolve(odd, ResolutionChoice.Auto, 0, resolutionPercent = 75)
+        assertEquals(1440 to 742, declared.width to declared.height)
+        assertEquals(DisplayPlan.DEFAULT_RESOLUTION, DisplayPlan.RESOLUTION_CHOICES.first())
+        assertFailsWith<IllegalArgumentException> { DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, resolutionPercent = 0) }
+        assertFailsWith<IllegalArgumentException> { DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, resolutionPercent = 101) }
+    }
+
+    @Test
     fun uiScaleShrinksOnlyTheDeclaredDpi() {
         // 系统 240 dpi 的屏：85% 声明 204，画布、帧率不变。
         val smaller = DisplayPlan.resolve(screen, ResolutionChoice.Auto, fpsSetting = 0, uiScalePercent = 85)

@@ -21,6 +21,7 @@ import io.github.gcbond.openhc.settings.AppSettings
 internal fun PictureSettingsSection(settings: AppSettings, screen: ScreenSpec) {
     SettingsGroup(stringResource(R.string.settings_group_picture)) {
         FpsSetting(settings, screen)
+        ResolutionSetting(settings, screen)
         UiScaleSetting(settings)
         ClaritySettingsSection()
         FullScreenSetting(settings)
@@ -44,6 +45,29 @@ internal fun FpsSetting(settings: AppSettings, screen: ScreenSpec) {
     ) { index ->
         fps = values[index]
         settings.fps = values[index]
+    }
+}
+
+/**
+ * 分辨率：投屏画面按屏幕尺寸等比缩小，选项上写出这块屏幕上实际的像素。配置低、解码吃力的车机调低换流畅；
+ * 字和图标在车机屏上的大小不变（声明的 DPI 跟着折算）。下次连接生效。
+ */
+@Composable
+internal fun ResolutionSetting(settings: AppSettings, screen: ScreenSpec) {
+    var percent by remember { mutableIntStateOf(settings.resolutionPercent) }
+    val values = DisplayPlan.RESOLUTION_CHOICES
+    ChoiceRow(
+        title = stringResource(R.string.settings_resolution),
+        summary = stringResource(R.string.settings_resolution_summary),
+        options = values.map {
+            val (w, h) = DisplayPlan.canvasFor(screen, it)
+            if (it == DisplayPlan.DEFAULT_RESOLUTION) stringResource(R.string.settings_resolution_default, w, h) else "${w}×$h"
+        },
+        selected = values.indexOf(percent),
+        description = stringResource(R.string.settings_resolution_hint),
+    ) { index ->
+        percent = values[index]
+        settings.resolutionPercent = values[index]
     }
 }
 

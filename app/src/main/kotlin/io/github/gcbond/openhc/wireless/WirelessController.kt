@@ -520,6 +520,7 @@ class WirelessController(
                 io.github.gcbond.openhc.connection.ResolutionChoice.Auto,
                 settings.fps,
                 settings.uiScalePercent,
+                settings.resolutionPercent,
             )
         } catch (e: IllegalArgumentException) {
             return blocked(kind, WirelessNotice.StartFailed("屏幕参数不对：${e.message}"), AutoHold.START_FAILED)

@@ -119,6 +119,9 @@
     <string name="settings_fps_auto">自动：按屏幕刷新率（%1$d fps）</string>
     <string name="settings_fps_fixed">%1$d 帧</string>
     <string name="settings_fps_hint">帧率比车机屏幕的刷新率高时，画面会隔几秒跳一下，一般选「自动」。</string>
+    <string name="settings_resolution">分辨率</string>
+    <string name="settings_resolution_default">标准 %1$d×%2$d</string>
+    <string name="settings_resolution_hint">投屏画面的分辨率。「标准」和车机屏幕一样，最清楚；调低后手机编码、车机解码都更轻松，配置低、画面卡的车机可能更流畅，但画面会被放大、变糊。字和图标的大小不变。下次连接生效。</string>
     <string name="settings_ui_scale">界面大小</string>
     <string name="settings_ui_scale_default">标准</string>
     <string name="settings_ui_scale_hint">只改投屏画面里手机界面的大小，清晰度、流畅度不变。75% 和 65% 还没在车上试过，排版乱了就调回来。下次连接生效。</string>
