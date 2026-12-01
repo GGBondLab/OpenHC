@@ -332,6 +332,8 @@ class ConnectionController(context: Context) {
             return block(Notice.StartFailed("屏幕参数不对：${e.message}"))
         }
         DisplayArea.activeFullScreen = fullScreen
+        DisplayArea.declaredWidth = display.width
+        DisplayArea.declaredHeight = display.height
         val clarity = ClarityPreferences(app).clarity
         val port = try {
             pickControlPort()
