@@ -54,6 +54,26 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_NOTIFICATION_ASKED, false)
         set(value) = prefs.edit { putBoolean(KEY_NOTIFICATION_ASKED, value) }
 
+    /**
+     * 投屏视图实测占的像素，存成 `宽,高,全屏,整屏宽,整屏高`（见 DisplayArea.onProjectionArea）；没量到为 null。
+     * 车机把屏幕的一部分留给系统时，声明画布要按这个尺寸，不能按整块屏。
+     */
+    var projectionArea: String?
+        get() = prefs.getString(KEY_PROJECTION_AREA, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit {
+            if (value.isNullOrBlank()) remove(KEY_PROJECTION_AREA) else putString(KEY_PROJECTION_AREA, value)
+        }
+
+    /**
+     * Activity 窗口的实际像素，存成 `宽,高,整屏宽,整屏高`（见 DisplayArea.onWindowArea）；没量到为 null。
+     * 连接前就能拿到，第一次连接按它声明就对了；投屏视图的实测值更准，会盖过它。
+     */
+    var windowArea: String?
+        get() = prefs.getString(KEY_WINDOW_AREA, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit {
+            if (value.isNullOrBlank()) remove(KEY_WINDOW_AREA) else putString(KEY_WINDOW_AREA, value)
+        }
+
     private companion object {
         const val FILE = "openhc-settings"
         const val KEY_FPS = "fps"
@@ -63,5 +83,7 @@ class AppSettings(context: Context) {
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
         const val KEY_DARK_THEME = "dark_theme"
+        const val KEY_PROJECTION_AREA = "projection_area"
+        const val KEY_WINDOW_AREA = "window_area"
     }
 }

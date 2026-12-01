@@ -3,6 +3,7 @@ package io.github.gcbond.openhc.connection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 /** 声明给手机的画布、DPI、帧率和关键帧间隔。 */
 class DisplayPlanTest {
@@ -94,6 +95,96 @@ class DisplayPlanTest {
         for (preset in DisplayPlan.PRESETS) assertEquals(preset, ResolutionChoice.parse(preset.toString()))
         for (bad in listOf("", "1920", "1920x", "x1080", "0x1080", "-1x2", "axb", "1x2x3")) {
             assertEquals(ResolutionChoice.Auto, ResolutionChoice.parse(bad), bad)
+        }
+    }
+
+    @Test
+    fun measuredProjectionAreaBeatsTheWholeScreen() {
+        // 车机把侧边留给系统：整屏 1920×1080，投屏视图只拿到 1680×1080，画布要按后者声明。
+        val measured = ProjectionArea(width = 1680, height = 1080, fullScreen = true, screenWidth = 1920, screenHeight = 1080)
+        val used = DisplayPlan.usableScreen(screen, fullScreen = true, navigationBarHeight = 0, window = null, measured = measured)
+        assertEquals(1680 to 1080, used.width to used.height)
+        assertEquals(240, used.densityDpi, "只换画布，DPI、帧率不变")
+        assertEquals(55, used.autoFps)
+    }
+
+    @Test
+    fun staleOrMismatchedProjectionAreaIsIgnored() {
+        val measured = ProjectionArea(1680, 1080, true, 1920, 1080)
+        fun widthHeight(area: ProjectionArea?) =
+            DisplayPlan.usableScreen(screen, fullScreen = true, navigationBarHeight = 0, window = null, measured = area)
+                .let { it.width to it.height }
+
+        assertEquals(1920 to 1080, widthHeight(measured.copy(fullScreen = false)), "全屏设置变了")
+        assertEquals(1920 to 1080, widthHeight(measured.copy(screenWidth = 1280, screenHeight = 720)), "整屏尺寸变了")
+        assertEquals(1920 to 1080, widthHeight(measured.copy(width = 2560, height = 1440)), "比整屏还大说明量错了")
+        assertEquals(1920 to 1080, widthHeight(measured.copy(width = 0)), "0 尺寸不能用")
+        assertEquals(1920 to 1080, widthHeight(null), "还没量到")
+    }
+
+    @Test
+    fun windowAreaIsUsedBeforeTheFirstProjection() {
+        // 车机把侧边留给系统：整屏 1920×1080，Activity 窗口只有 1680×1080；连接前就能拿到。
+        val window = WindowArea(1680, 1080, 1920, 1080)
+        val used = DisplayPlan.usableScreen(screen, fullScreen = true, navigationBarHeight = 0, window = window, measured = null)
+        assertEquals(1680 to 1080, used.width to used.height)
+        assertEquals(240, used.densityDpi)
+    }
+
+    @Test
+    fun measuredAreaBeatsTheWindowAndTheWindowBeatsTheScreen() {
+        val window = WindowArea(1680, 1080, 1920, 1080)
+        val measured = ProjectionArea(1720, 1080, true, 1920, 1080)
+        val used = DisplayPlan.usableScreen(screen, fullScreen = true, navigationBarHeight = 0, window = window, measured = measured)
+        assertEquals(1720 to 1080, used.width to used.height, "实测最准")
+        // 窗口的整屏对不上（换屏）就作废，退回整屏。
+        val staleWindow = WindowArea(1680, 1080, 1280, 720)
+        assertEquals(
+            1920 to 1080,
+            DisplayPlan.usableScreen(screen, true, 0, window = staleWindow, measured = null).let { it.width to it.height },
+        )
+        // 窗口比整屏还大也是量错了。
+        val tooBig = WindowArea(2560, 1440, 1920, 1080)
+        assertEquals(
+            1920 to 1080,
+            DisplayPlan.usableScreen(screen, true, 0, window = tooBig, measured = null).let { it.width to it.height },
+        )
+    }
+
+    @Test
+    fun noMeasurementLeavesTheNavBarOutWhenNotFullScreen() {
+        val used = DisplayPlan.usableScreen(screen, fullScreen = false, navigationBarHeight = 100, window = null, measured = null)
+        assertEquals(1920 to 980, used.width to used.height, "不全屏又没量到：高度让出底部导航栏")
+        // 实测过就按实测来，不再重复扣导航栏。
+        val measured = ProjectionArea(1680, 980, false, 1920, 1080)
+        val usedMeasured = DisplayPlan.usableScreen(screen, fullScreen = false, navigationBarHeight = 100, window = null, measured = measured)
+        assertEquals(1680 to 980, usedMeasured.width to usedMeasured.height)
+    }
+
+    @Test
+    fun windowAreaAlsoRespectsTheNavBarWhenNotFullScreen() {
+        val window = WindowArea(1680, 1080, 1920, 1080)
+        val used = DisplayPlan.usableScreen(screen, fullScreen = false, navigationBarHeight = 100, window = window, measured = null)
+        assertEquals(1680 to 980, used.width to used.height, "窗口窄了，高度再让出导航栏")
+    }
+
+    @Test
+    fun projectionAreaRoundTripsTheStoredText() {
+        val area = ProjectionArea(1680, 1080, true, 1920, 1080)
+        assertEquals(area, ProjectionArea.parse(area.encode()))
+        assertEquals(ProjectionArea(1680, 980, false, 1920, 1080), ProjectionArea.parse(ProjectionArea(1680, 980, false, 1920, 1080).encode()))
+        for (bad in listOf("", "1680", "1680,1080", "1680,1080,yes,1920,1080", "a,1080,true,1920,1080", "1680,1080,true,1920")) {
+            assertNull(ProjectionArea.parse(bad), bad)
+        }
+    }
+
+    @Test
+    fun windowAreaRoundTripsTheStoredText() {
+        val area = WindowArea(1680, 1080, 1920, 1080)
+        assertEquals(area, WindowArea.parse(area.encode()))
+        assertEquals(WindowArea(1920, 1080, 1920, 1080), WindowArea.parse(WindowArea(1920, 1080, 1920, 1080).encode()))
+        for (bad in listOf("", "1680", "1680,1080", "1680,1080,1920", "a,1080,1920,1080")) {
+            assertNull(WindowArea.parse(bad), bad)
         }
     }
 }
