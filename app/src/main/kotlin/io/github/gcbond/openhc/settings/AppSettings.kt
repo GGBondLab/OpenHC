@@ -65,10 +65,10 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_FULL_SCREEN, true)
         set(value) = prefs.edit { putBoolean(KEY_FULL_SCREEN, value) }
 
-    /** 界面用深色（默认）还是浅色：页面顶上的太阳 / 月亮切换。 */
-    var darkTheme: Boolean
-        get() = prefs.getBoolean(KEY_DARK_THEME, true)
-        set(value) = prefs.edit { putBoolean(KEY_DARK_THEME, value) }
+    /** 界面深浅色：默认跟随车机昼夜（[ThemeMode.AUTO]），点过太阳 / 月亮就固定成那一个。 */
+    var themeMode: ThemeMode
+        get() = ThemeMode.parse(prefs.getString(KEY_THEME_MODE, null))
+        set(value) = prefs.edit { putString(KEY_THEME_MODE, value.name) }
 
     /** 安卓 13 起的通知权限问过一次了（拒绝了也不再追问）。 */
     var notificationPermissionAsked: Boolean
@@ -105,7 +105,7 @@ class AppSettings(context: Context) {
         const val KEY_USB_ATTACH_ACCEPTED = "usb_attach_accepted"
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
-        const val KEY_DARK_THEME = "dark_theme"
+        const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PROJECTION_AREA = "projection_area"
         const val KEY_WINDOW_AREA = "window_area"
     }
