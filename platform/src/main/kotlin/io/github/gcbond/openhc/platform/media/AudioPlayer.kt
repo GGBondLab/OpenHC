@@ -29,6 +29,8 @@ class AudioPlayer(
     private val listener: Listener = Listener { },
     val tuning: AudioTuning = AudioTuning(),
     val usage: AudioUsage = AudioUsage.MEDIA,
+    /** 写音轨前乘的固定增益（1 原样）；只有导航那一路会大于 1，见 [AudioTuning.gainFor]。 */
+    val gain: Float = 1f,
 ) : Closeable {
 
     enum class Encoding { PCM_16, AAC }
@@ -149,6 +151,9 @@ class AudioPlayer(
     private var decoderErrors = 0
     private var presentationUs = 0L
     private var pcm = ByteArray(PCM_SCRATCH)
+
+    /** 加增益的临时缓冲（只在播放线程上访问）；[gain] 为 1 时不用。 */
+    private var gainBuffer = ByteArray(0)
     private val info = MediaCodec.BufferInfo()
     private var reportedDropped = 0L
     private var appliedVolume = 1f
@@ -346,6 +351,15 @@ class AudioPlayer(
     /** 写一段 16 位小端 PCM；没在放就先开始放（数据已经攒够了才会到这里）。 */
     private fun writePcm(data: ByteArray, offset: Int, length: Int) {
         val t = track ?: return
+        // 先乘增益再写音轨；超出 16 位范围的采样由 PcmGain 夹住。
+        var source = data
+        var sourceOffset = offset
+        if (gain != 1f && length > 0) {
+            if (gainBuffer.size < length) gainBuffer = ByteArray(length)
+            PcmGain.apply(data, offset, length, gain, gainBuffer)
+            source = gainBuffer
+            sourceOffset = 0
+        }
         if (!playing) {
             t.play()
             playing = true
@@ -359,7 +373,7 @@ class AudioPlayer(
         }
         var done = 0
         while (done < length && !closed) {
-            val n = t.write(data, offset + done, length - done, AudioTrack.WRITE_BLOCKING)
+            val n = t.write(source, sourceOffset + done, length - done, AudioTrack.WRITE_BLOCKING)
             if (n < 0) {
                 fatal("AudioTrack.write 返回 $n")
                 return

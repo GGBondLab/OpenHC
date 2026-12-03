@@ -65,6 +65,14 @@ class AudioPreferences(context: Context) {
         get() = AudioStreamChoice.normalize(prefs.getInt(KEY_NAVIGATION_STREAM, AudioStreamChoice.AUTO))
         set(value) = prefs.edit { putInt(KEY_NAVIGATION_STREAM, AudioStreamChoice.normalize(value)) }
 
+    /**
+     * 导航那一路额外加的数字增益（分贝），默认 0，范围 0～[AudioTuning.MAX_NAVIGATION_GAIN_DB]。
+     * 手机送来的导航电平偏低、车机导航音量拉满也补不回来时往上加。
+     */
+    var navigationGainDb: Int
+        get() = prefs.getInt(KEY_NAVIGATION_GAIN, 0).coerceIn(0, AudioTuning.MAX_NAVIGATION_GAIN_DB)
+        set(value) = prefs.edit { putInt(KEY_NAVIGATION_GAIN, value.coerceIn(0, AudioTuning.MAX_NAVIGATION_GAIN_DB)) }
+
     /** 车机麦克风交给手机（打电话、语音助手）。默认开；没有录音权限时照样不声明。 */
     var micEnabled: Boolean
         get() = prefs.getBoolean(KEY_MIC_ENABLED, true)
@@ -127,12 +135,13 @@ class AudioPreferences(context: Context) {
         null
     }
 
-    /** 下一次连接的播放参数：缓冲默认最低，加上声音延后；音乐、导航各放到哪个声道。 */
+    /** 下一次连接的播放参数：缓冲默认最低，加上声音延后；音乐、导航各放到哪个声道，导航要不要加增益。 */
     fun playbackTuning(): AudioTuning = AudioTuning(
         extraDelayMillis = delayMillis,
         lowLatency = lowLatency,
         mediaStream = mediaStream,
         navigationStream = navigationStream,
+        navigationGainDb = navigationGainDb,
     )
 
     companion object {
@@ -153,6 +162,7 @@ class AudioPreferences(context: Context) {
         private const val KEY_LOW_LATENCY = "debug_low_latency"
         private const val KEY_MEDIA_STREAM = "media_stream"
         private const val KEY_NAVIGATION_STREAM = "navigation_stream"
+        private const val KEY_NAVIGATION_GAIN = "navigation_gain_db"
         private const val KEY_MIC_ENABLED = "mic_enabled"
         private const val KEY_MIC_PROFILE = "debug_mic_profile"
         private const val KEY_MIC_ASKED = "mic_permission_asked"
