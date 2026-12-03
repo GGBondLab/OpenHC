@@ -36,6 +36,11 @@ class AudioTuning(
     val mediaStream: Int = AudioStreamChoice.AUTO,
     /** 导航播报那一路放到哪个声道（[AudioStreamChoice]）。 */
     val navigationStream: Int = AudioStreamChoice.AUTO,
+    /**
+     * 导航那一路额外加的数字增益（分贝），0 不加。补手机送来的导航电平；
+     * 只作用于导航，别的用途和「试听」都不受影响（[gainFor]）。
+     */
+    val navigationGainDb: Int = 0,
 ) {
     init {
         require(startMillis > 0 && startMillis <= targetMillis && targetMillis <= maxMillis) { "要求 0 < 起播 ≤ 削峰目标 ≤ 上限" }
@@ -46,6 +51,7 @@ class AudioTuning(
         require(cushionMillis in 0..MAX_EXTRA_DELAY_MILLIS) { "无线垫底超出范围: $cushionMillis" }
         require(AudioStreamChoice.normalize(mediaStream) == mediaStream) { "音乐声道超出范围: $mediaStream" }
         require(AudioStreamChoice.normalize(navigationStream) == navigationStream) { "导航声道超出范围: $navigationStream" }
+        require(navigationGainDb in 0..MAX_NAVIGATION_GAIN_DB) { "导航增益超出范围: $navigationGainDb" }
     }
 
     /** 这一路放到哪个声道：只有媒体和导航能指定，提示音、通话、铃声一律自动。 */
@@ -54,6 +60,9 @@ class AudioTuning(
         AudioUsage.NAVIGATION -> navigationStream
         AudioUsage.ASSISTANT, AudioUsage.CALL, AudioUsage.RINGTONE -> AudioStreamChoice.AUTO
     }
+
+    /** 这一路要乘的增益：只有导航按 [navigationGainDb] 加，别的用途都是 1。 */
+    fun gainFor(usage: AudioUsage): Float = if (usage == AudioUsage.NAVIGATION) PcmGain.linear(navigationGainDb) else 1f
 
     fun startFrames(sampleRate: Int): Int = framesFor(sampleRate, startMillis + added)
 
@@ -69,7 +78,7 @@ class AudioTuning(
      */
     fun withCushion(millis: Int): AudioTuning = AudioTuning(
         startMillis, targetMillis, maxMillis, trimHoldMillis, trimSpacingMillis, trimStepMillis, startWindowMillis,
-        trackMillis, extraDelayMillis, millis, lowLatency, mediaStream, navigationStream,
+        trackMillis, extraDelayMillis, millis, lowLatency, mediaStream, navigationStream, navigationGainDb,
     )
 
     fun trimStepFrames(sampleRate: Int): Int = framesFor(sampleRate, trimStepMillis)
@@ -82,10 +91,14 @@ class AudioTuning(
         "上限 ${maxMillis + added}ms、音轨约 ${trackMillis}ms、声音延后 +${extraDelayMillis}ms、" +
         (if (cushionMillis > 0) "无线垫底 +${cushionMillis}ms、" else "") +
         "低延迟输出${if (lowLatency) "开" else "关"}、音乐声道 ${AudioStreamChoice.label(mediaStream)}、" +
-        "导航声道 ${AudioStreamChoice.label(navigationStream)}"
+        "导航声道 ${AudioStreamChoice.label(navigationStream)}" +
+        (if (navigationGainDb > 0) "、导航增益 +${navigationGainDb}dB" else "")
 
     companion object {
         const val MAX_EXTRA_DELAY_MILLIS = 1_000
+
+        /** 导航增益上限：+24 dB 约 16 倍，再大底噪会明显。 */
+        const val MAX_NAVIGATION_GAIN_DB = 24
 
         /** 毫秒换算成帧（向下取整，至少 1 帧）。 */
         fun framesFor(sampleRate: Int, millis: Int): Int = maxOf(1, (sampleRate.toLong() * millis / 1000).toInt())

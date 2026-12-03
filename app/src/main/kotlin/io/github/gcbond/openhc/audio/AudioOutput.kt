@@ -313,7 +313,9 @@ internal class AudioOutput(
         val usage = usageOf(packet.route)
         val stream = Stream(key, usage)
         val cushioned = wireless && (usage == AudioUsage.MEDIA || usage == AudioUsage.NAVIGATION)
-        stream.player = AudioPlayer(format, stream, if (cushioned) tuning.withCushion(WIRELESS_CUSHION_MILLIS) else tuning, usage)
+        val chosen = if (cushioned) tuning.withCushion(WIRELESS_CUSHION_MILLIS) else tuning
+        // 导航那一路按设置加增益，其余用途 gainFor 恒为 1。
+        stream.player = AudioPlayer(format, stream, chosen, usage, chosen.gainFor(usage))
         volumes[usage]?.let { stream.player.setVolume(it) }
         streams[key] = stream
         Log.i(
