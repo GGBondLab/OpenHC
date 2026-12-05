@@ -372,6 +372,26 @@ class ControlSessionTest {
     }
 
     @Test
+    fun sendDayNightModeCarriesTheMode() {
+        // 控制连接还没加密时什么都不发（不抛异常）。
+        val plain = DmsdpSession(Synthetic.config(), Synthetic.KEY, SequenceRandom())
+        assertTrue(plain.sendDayNightMode(night = true).isEmpty())
+
+        val (session, _) = encryptedSession()
+        val night = DeviceRecords.parseAll(
+            phone.openControlFrame(session.sendDayNightMode(night = true).only<DmsdpAction.Send>().bytes),
+        ).single()
+        assertEquals(1L, night.module, "管理通道")
+        assertEquals(501, night.type, "HiCar 的深浅模式类型")
+        assertEquals("""{"dayNightMode":"night"}""", String(night.data, Charsets.UTF_8))
+
+        val day = DeviceRecords.parseAll(
+            phone.openControlFrame(session.sendDayNightMode(night = false).only<DmsdpAction.Send>().bytes),
+        ).single()
+        assertEquals("""{"dayNightMode":"day"}""", String(day.data, Charsets.UTF_8))
+    }
+
+    @Test
     fun closingControlStopsKeepAliveAndRejectsPartialFrames() {
         val (session, _) = encryptedSession()
         session.feed(DmsdpChannel.CONTROL, phone.encryptedText("GET_PARAMETER * DMSDP/1.0\r\nCSeq: 1\r\n\r\n").copyOf(5))

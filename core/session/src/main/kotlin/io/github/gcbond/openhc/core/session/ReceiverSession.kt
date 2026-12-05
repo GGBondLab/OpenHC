@@ -438,6 +438,13 @@ class ReceiverSession internal constructor(
         return session { out -> handleDmsdp(call(SessionLayer.DMSDP) { layer.sendAudioFocus(change) }, out) }
     }
 
+    /** 把车机当前的深浅模式告诉手机；设备会话没加密或会话已结束时返回空列表。协议线程上调用。 */
+    fun sendDayNightMode(night: Boolean): List<SessionOutput> {
+        if (ended) return emptyList()
+        val layer = dmsdp ?: return emptyList()
+        return session { out -> handleDmsdp(call(SessionLayer.DMSDP) { layer.sendDayNightMode(night) }, out) }
+    }
+
     // ---------------- nearby ----------------
 
     private fun handleNearby(outputs: List<NearbyOutput>, out: Out) {

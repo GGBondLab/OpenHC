@@ -289,10 +289,18 @@ class RealLayersFlowTest {
         assertEquals(pin, reply.getValue("pin_code").jsonPrimitive.content)
         val info = Json.parseToJsonElement(reply.getValue("data").jsonPrimitive.content).jsonObject
         assertEquals(
-            mapOf("CONNECT_ABILITY_KEY" to "2", "CAR_MODE_ID" to "ABCDEF01", "CAR_BRAND" to "OpenHC 测试"),
+            mapOf(
+                "CONNECT_ABILITY_KEY" to "2",
+                "CAR_MODE_ID" to "ABCDEF01",
+                "CAR_BRAND" to "OpenHC 测试",
+                "DAY_NIGHT_MODE" to "pending",
+            ),
             info.mapValues { it.value.jsonPrimitive.content },
         )
-        assertEquals(listOf("CONNECT_ABILITY_KEY", "CAR_MODE_ID", "CAR_BRAND"), info.keys.toList())
+        assertEquals(
+            listOf("CONNECT_ABILITY_KEY", "CAR_MODE_ID", "CAR_BRAND", "DAY_NIGHT_MODE"),
+            info.keys.toList(),
+        )
     }
 
     @Test
@@ -322,6 +330,10 @@ class RealLayersFlowTest {
     fun configIsValidatedUpFront() {
         val config = Synthetic.config()
         assertEquals(91, Synthetic.config(localIp = "192.168.66.150").carInfo().size)
+        // 认证应答里先声明深浅模式，手机按 DAY_NIGHT_MODE 决定跟不跟随；没指定时声明 pending。
+        assertEquals("pending", config.authDeviceInfo()["DAY_NIGHT_MODE"])
+        assertEquals("night", Synthetic.config(dayNight = "night").authDeviceInfo()["DAY_NIGHT_MODE"])
+        assertFailsWith<IllegalArgumentException> { Synthetic.config(dayNight = "dark") }
         assertEquals(64, config.deviceId.length)
         assertEquals("0A:1B:2C:3D:4E:5F", config.bluetoothText)
         assertFailsWith<IllegalArgumentException> { Synthetic.config(localIp = "192.168.66.1").carInfo() }
@@ -330,15 +342,15 @@ class RealLayersFlowTest {
         assertFailsWith<IllegalArgumentException> { Synthetic.config(display = DisplaySettings(0, 720, 30, 160, 1.0)) }
         assertFailsWith<IllegalArgumentException> {
             ReceiverConfig(Synthetic.IDENTITY, "not-an-address", Synthetic.LOCAL_IP, 1, DisplaySettings(1, 1, 1, 1, 1.0), "v",
-                io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
+                trustStore = io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
         }
         assertFailsWith<IllegalArgumentException> {
             ReceiverConfig(Synthetic.IDENTITY, null, Synthetic.LOCAL_IP, 1, DisplaySettings(1, 1, 1, 1, 1.0), "",
-                io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
+                trustStore = io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
         }
         // 取不到蓝牙地址时与 nearby 层一样按 02:00:00:00:00:00 报。
         val noBluetooth = ReceiverConfig(Synthetic.IDENTITY, null, Synthetic.LOCAL_IP, 1, DisplaySettings(1, 1, 1, 1, 1.0), "v",
-            io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
+            trustStore = io.github.gcbond.openhc.core.auth.InMemoryTrustStore())
         assertEquals("02:00:00:00:00:00", noBluetooth.bluetoothText)
         assertEquals(io.github.gcbond.openhc.core.nearby.NearbySession.deviceId(Synthetic.IDENTITY.host, null), noBluetooth.deviceId)
     }

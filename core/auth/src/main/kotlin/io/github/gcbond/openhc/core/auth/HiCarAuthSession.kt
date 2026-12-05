@@ -143,6 +143,8 @@ class HiCarAuthSession(
         val authMode = if (hasPin) AuthMode.PIN_PAIRING else AuthMode.TRUSTED_RECONNECT
         mode = authMode
         val info = CompactJson.writeStringMap(deviceInfo(phone))
+        // 手机按这份车机信息里的 DAY_NIGHT_MODE 决定深浅模式跟不跟随，整份留进诊断方便核对。
+        val infoNote = HiCarAuthAction.Note("认证应答的车机信息：$info")
         val response = StringBuilder(envelopeHead(OPER_HANDSHAKE, info))
             .append(",\"usb_connection\":").append(config.usbConnection)
         // 无线时手机已经从二维码或用户输入拿到连接码，车机不下发。
@@ -151,6 +153,7 @@ class HiCarAuthSession(
         return listOfNotNull(
             repeat,
             note,
+            infoNote,
             HiCarAuthAction.Send(response.toString().toByteArray(Charsets.UTF_8)),
             HiCarAuthAction.HandshakeAnswered(deviceId, authMode, pin),
         )

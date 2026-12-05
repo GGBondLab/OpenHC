@@ -35,6 +35,8 @@ class ReceiverConfig(
      * 认证外层消息的 `version` 字段取值。它是协议约定的值，仓库里不写，由调用方提供；与手机不一致时认证不会开始。
      */
     val authEnvelopeVersion: String,
+    /** 认证应答里声明给手机的昼夜 `DAY_NIGHT_MODE`（`day`/`night`，不知道时 `pending`）：手机先认它，之后才认 501。 */
+    val dayNight: String = "pending",
     /** 长期身份与已配对手机的存储；首次配对成功时写入，免码回连时读取。 */
     val trustStore: TrustStore,
     /**
@@ -88,6 +90,7 @@ class ReceiverConfig(
         require(isIpv4(localIp)) { "localIp 必须是 IPv4 地址: $localIp" }
         require(isIpv4(controlBindHost)) { "controlBindHost 必须是 IPv4 地址: $controlBindHost" }
         require(authEnvelopeVersion.isNotEmpty()) { "authEnvelopeVersion 不能为空" }
+        require(dayNight in DAY_NIGHT_VALUES) { "dayNight 只能是 day / night / pending，实际 $dayNight" }
         // 各层配置在会话途中才创建；这里先用同样的参数试建一遍，把配置错误提前到启动时。
         authConfig()
         dmsdpConfig(phoneIp = localIp)
@@ -138,14 +141,12 @@ class ReceiverConfig(
         mediaKeyInput = mediaKeyInput,
     )
 
-    /**
-     * 认证握手应答里回给手机的车机信息（值都是字符串）：有线连接的连接能力取值、完整车型编号、品牌。
-     * 车型和品牌来自身份资产。
-     */
+    /** 认证应答里回给手机的车机信息（值都是字符串）：连接能力、车型编号、品牌、当前昼夜。 */
     internal fun authDeviceInfo(): Map<String, String> = linkedMapOf(
         "CONNECT_ABILITY_KEY" to CONNECT_ABILITY_WIRED,
         "CAR_MODE_ID" to identity.host.fullModel,
         "CAR_BRAND" to identity.host.brand,
+        "DAY_NIGHT_MODE" to dayNight,
     )
 
     override fun toString() =
@@ -156,6 +157,9 @@ class ReceiverConfig(
 
         /** 有线连接时认证握手应答里声明的连接能力取值。 */
         private const val CONNECT_ABILITY_WIRED = "2"
+
+        /** `DAY_NIGHT_MODE` 的合法取值；`pending` 表示先声明支持、之后再用 501 上报。 */
+        internal val DAY_NIGHT_VALUES = setOf("day", "night", "pending")
 
         private const val UNAVAILABLE_BLUETOOTH = "02:00:00:00:00:00"
 

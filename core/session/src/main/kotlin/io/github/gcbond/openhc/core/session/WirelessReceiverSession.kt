@@ -461,6 +461,13 @@ class WirelessReceiverSession internal constructor(
         return w.sendInput(input).map { WirelessOutput.Common(it) }
     }
 
+    /** 把车机当前的深浅模式告诉手机，规则同 [ReceiverSession.sendDayNightMode]。 */
+    fun sendDayNightMode(night: Boolean): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendDayNightMode(night).map { WirelessOutput.Common(it) }
+    }
+
     /** 把车机的音频焦点变化告诉手机，规则同 [ReceiverSession.sendAudioFocus]；WiFi 阶段之前返回空列表。 */
     fun sendAudioFocus(change: CarAudioFocus): List<WirelessOutput> {
         if (ended) return emptyList()

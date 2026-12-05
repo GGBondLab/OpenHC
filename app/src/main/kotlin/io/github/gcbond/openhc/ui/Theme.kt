@@ -31,6 +31,10 @@ import androidx.core.view.WindowCompat
 internal fun isSystemNight(uiMode: Int): Boolean =
     uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
+/** 当前车机昼夜，按认证声明（`DAY_NIGHT_MODE`）的取值：`night` / `day`。连接时先声明，之后变化走 501。 */
+internal fun currentDayNight(context: Context): String =
+    if (isSystemNight(context.resources.configuration.uiMode)) "night" else "day"
+
 /**
  * 套用深浅色：换 [Palette]，并把窗口底色和状态栏图标的深浅一起换掉——车机状态栏的背景如果是透明的，
  * 露出来的就是窗口底色，两边必须一致。`window` 为空（不在 Activity 里）时只换配色。

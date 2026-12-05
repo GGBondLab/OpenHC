@@ -42,6 +42,7 @@ import io.github.gcbond.openhc.settings.MediaKeyPreferences
 import io.github.gcbond.openhc.settings.VideoPreferences
 import io.github.gcbond.openhc.trust.FileTrustStore
 import io.github.gcbond.openhc.trust.TrustStoreCorruptException
+import io.github.gcbond.openhc.ui.currentDayNight
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -222,6 +223,17 @@ class ConnectionController(context: Context) {
         beginAttempt()
     }
 
+    /** 把车机当前的深浅模式（501）告诉手机；还没连上时不发（声明已在认证应答里带过）。 */
+    fun sendDayNight(night: Boolean) {
+        val current = inputTarget ?: return
+        val label = if (night) "黑夜" else "白天"
+        current.runner.submit {
+            val sent = current.session.sendDayNightMode(night)
+            Log.i(TAG, "第 ${current.id} 次连接下发深浅模式：$label，发出 ${sent.size} 条")
+            sent
+        }
+    }
+
     /**
      * 投屏视图换算好的触摸（主线程）。回控就绪前不发；发送在协议线程上做，异常就地接住：
      * 任务里抛出的异常会让整个执行器退出。
@@ -356,6 +368,7 @@ class ConnectionController(context: Context) {
                 controlPort = port,
                 display = display.withClarity(clarity),
                 authEnvelopeVersion = identity.authEnvelopeVersion,
+                dayNight = currentDayNight(app),
                 trustStore = trustStore,
                 touchInput = true,
                 mediaKeyInput = MediaKeyPreferences(app).enabled,

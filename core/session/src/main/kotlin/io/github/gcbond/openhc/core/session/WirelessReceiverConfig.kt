@@ -29,6 +29,8 @@ class WirelessReceiverConfig(
     val supportsUsb: Boolean = true,
     /** 认证外层消息的 `version` 字段取值，默认取身份资产里的。 */
     val authEnvelopeVersion: String = identity.authEnvelopeVersion,
+    /** 认证应答里声明给手机的昼夜 `DAY_NIGHT_MODE`，含义同 [ReceiverConfig.dayNight]。 */
+    val dayNight: String = "pending",
     /** 连接码、各层加密 IV 等的随机来源。测试里可以传确定序列。 */
     val random: SecureRandom = SecureRandom(),
     /** 墙上时间（毫秒），只用于投屏控制消息的 Date 头。 */
@@ -56,6 +58,7 @@ class WirelessReceiverConfig(
         }
         deviceId = NearbySession.deviceId(identity.host, bluetoothAddress)
         require(authEnvelopeVersion.isNotEmpty()) { "authEnvelopeVersion 不能为空" }
+        require(dayNight in ReceiverConfig.DAY_NIGHT_VALUES) { "dayNight 只能是 day / night / pending，实际 $dayNight" }
         if (pin != null) require(PinCodes.isValid(pin)) { "连接码必须是 6 位数字" }
         // WiFi 阶段的配置在会话途中才建；这里先用占位地址试建一遍，把显示参数等错误提前到启动时。
         wifiPhaseConfig(ReceiverConfig.WILDCARD)
@@ -90,11 +93,12 @@ class WirelessReceiverConfig(
     internal fun authConfig(pinCode: String): HiCarAuthConfig =
         HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pinCode, usbConnection = false)
 
-    /** 认证握手应答里回给手机的车机信息：连接能力（只无线 1，无线和 USB 都支持 3）、完整车型编号、品牌。 */
+    /** 认证应答里回给手机的车机信息：连接能力（只无线 1，无线和 USB 都支持 3）、车型编号、品牌、当前昼夜。 */
     internal fun authDeviceInfo(): Map<String, String> = linkedMapOf(
         "CONNECT_ABILITY_KEY" to if (supportsUsb) CONNECT_ABILITY_BOTH else CONNECT_ABILITY_WIRELESS,
         "CAR_MODE_ID" to identity.host.fullModel,
         "CAR_BRAND" to identity.host.brand,
+        "DAY_NIGHT_MODE" to dayNight,
     )
 
     override fun toString() = "WirelessReceiverConfig(画布=${display.width}x${display.height}@${display.fps})"
