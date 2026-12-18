@@ -324,14 +324,21 @@ class ConnectionController(context: Context) {
         } catch (e: IOException) {
             return block(Notice.TrustStoreUnavailable(e.message ?: e.javaClass.simpleName))
         }
-        val bluetooth = BluetoothAddressPolicy.choose(DeviceInfo.systemBluetoothAddress(), settings.manualBluetoothAddress)
+        // 读不到也没手填时用本机生成的固定地址：按占位地址算身份，手机免码回连会一直验签失败。
+        val bluetooth = BluetoothAddressPolicy.chooseForWired(
+            DeviceInfo.systemBluetoothAddress(), settings.manualBluetoothAddress, settings::generatedBluetoothAddress,
+        )
         val fullScreen = settings.fullScreen
         val display = try {
-            DisplayPlan.resolve(DisplayArea.screenFor(app, fullScreen), ResolutionChoice.Auto, settings.fps, settings.uiScalePercent)
+            DisplayPlan.resolve(
+                DisplayArea.screenFor(app, fullScreen), ResolutionChoice.Auto, settings.fps, settings.uiScalePercent, settings.resolutionPercent,
+            )
         } catch (e: IllegalArgumentException) {
             return block(Notice.StartFailed("屏幕参数不对：${e.message}"))
         }
         DisplayArea.activeFullScreen = fullScreen
+        DisplayArea.declaredWidth = display.width
+        DisplayArea.declaredHeight = display.height
         val clarity = ClarityPreferences(app).clarity
         val port = try {
             pickControlPort()
@@ -421,7 +428,11 @@ class ConnectionController(context: Context) {
         val runner: SocketRunner = SocketRunner(
             session,
             { event -> onProtocolEvent(this, event) },
-            SocketRunner.Options(threadName = "OpenHC-Session-$id", log = { Log.i(TAG_SESSION, "[$id] $it") }),
+            SocketRunner.Options(
+                threadName = "OpenHC-Session-$id",
+                log = { Log.i(TAG_SESSION, "[$id] $it") },
+                onThreadStart = SessionThreadPriority::apply,
+            ),
         )
 
         init {

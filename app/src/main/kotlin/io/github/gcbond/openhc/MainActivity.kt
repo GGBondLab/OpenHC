@@ -129,6 +129,38 @@ class MainActivity : ComponentActivity() {
             val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView) ?: return@post
             val bar = insets.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
             if (bar > 0) io.github.gcbond.openhc.connection.DisplayArea.measuredNavigationBarHeight = bar
+            recordWindowArea()
+        }
+    }
+
+    /**
+     * 记下 Activity 窗口大小（像素）。车机把屏幕的一部分留给系统时，应用窗口比整屏小；沉浸式投屏时投屏视图
+     * 就是这块窗口，所以这里量到的尺寸连接时直接能用（见 [io.github.gcbond.openhc.connection.DisplayArea.screenFor]）。
+     *
+     * 安卓 11 起有窗口大小的接口；更老的系统由「内容区 + 系统栏」反推（首页默认让系统栏占位）。
+     * 投屏页在显示时内容区已经是整块窗口，不能再这样反推，跳过（等投屏视图实测）。
+     */
+    private fun recordWindowArea() {
+        val width: Int
+        val height: Int
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            width = bounds.width()
+            height = bounds.height()
+        } else {
+            if (io.github.gcbond.openhc.connection.DisplayArea.projectionVisible) return
+            val decor = window.decorView
+            if (decor.width <= 0 || decor.height <= 0) return
+            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor) ?: return
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            )
+            width = decor.width + bars.left + bars.right
+            height = decor.height + bars.top + bars.bottom
+        }
+        if (width > 0 && height > 0) {
+            io.github.gcbond.openhc.connection.DisplayArea.onWindowArea(this, width, height)
         }
     }
 
@@ -167,6 +199,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 窗口大小变了（车机切分屏、转屏、系统栏增减）就重新记一次；投屏页自己的布局由投屏视图实测。
+        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> recordWindowArea() }
         if (savedInstanceState == null) handleLaunch(intent)
     }
 

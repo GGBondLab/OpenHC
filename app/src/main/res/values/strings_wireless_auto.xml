@@ -24,7 +24,7 @@
     <string name="wireless_auto_hold_bt_off">车机蓝牙关着：打开后，手机蓝牙连上车机时会自动连接。</string>
     <string name="wireless_auto_hold_permissions">自动连接手机缺权限：点「开始连接」授权。</string>
     <string name="wireless_auto_hold_unsupported">这台车机不支持 BLE 广播：配对过的手机不能自动连上，只能扫码。</string>
-    <string name="wireless_auto_hold_address">读不到车机蓝牙地址，不能自动连接手机。请在「设置」里填写。</string>
+    <string name="wireless_auto_hold_address">读不到车机蓝牙地址，无线用不了，可以尝试插线连接。要用无线，在「设置」里填车机蓝牙地址。</string>
     <string name="wireless_auto_hold_foreground">应用在后台时系统不让开始连接，回到本应用时再连。</string>
     <string name="wireless_auto_hold_failed">这次没能开始连接（原因见日志）。</string>
     <string name="wireless_auto_hold_ready">上车手机蓝牙连上车机、或打开 OpenHC 时，会自动连用无线连过的手机。</string>
@@ -48,4 +48,11 @@
     <string name="settings_wireless_random_hint">只在确认车机广播的发送地址不是车机蓝牙地址时试（用别的手机装 BLE 扫描工具对比）；手机看到这个声明以后怎么找车机，没有验证过。</string>
     <string name="settings_wireless_gatt">同时挂 GATT 服务（默认开）</string>
     <string name="settings_wireless_gatt_hint">实测的手机回连时不连它；另一类手机系统可能会连上来取车机地址。日志 OpenHC-Wireless 会记下有没有手机来连、写了多少字节。</string>
+    <!-- 连接方式（开机 / 自动连接优先走哪条路） -->
+    <string name="settings_preferred_connection">连接方式</string>
+    <string name="settings_preferred_connection_summary">开机自动连接时优先用有线还是无线</string>
+    <string name="settings_preferred_connection_auto">自动</string>
+    <string name="settings_preferred_connection_wired">优先有线</string>
+    <string name="settings_preferred_connection_wireless">优先无线</string>
+    <string name="settings_preferred_connection_hint">选「优先无线」时，需开启自动连接手机并允许无线连接，否则开机等插线。满足条件时开机直接连无线，不再先停在有线等待；选「优先有线」时开机先等插线。「自动」保持原来的行为。只影响自动连接，手动点「开始连接」和插线照旧可用。</string>
 </resources>

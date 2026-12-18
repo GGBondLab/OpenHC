@@ -30,7 +30,14 @@ fun ProjectionSurface(
     // 已经处理过的 touchResetKey；第一次组合时的值不触发。
     val appliedReset = remember { intArrayOf(touchResetKey) }
     AndroidView(
-        factory = { context -> ProjectionView(context).apply { this.onInput = { latestOnInput(it) } } },
+        factory = { context ->
+            val startedFullScreen = fullScreen
+            ProjectionView(context).apply {
+                this.onInput = { latestOnInput(it) }
+                // 首次布局就要知道这次连接的全屏设置：实测投屏区域要带上它（见 ProjectionView.onSizeChanged）。
+                this.fullScreen = startedFullScreen
+            }
+        },
         modifier = modifier,
         onRelease = { view -> view.attachDecoder(null) },
         update = { view ->

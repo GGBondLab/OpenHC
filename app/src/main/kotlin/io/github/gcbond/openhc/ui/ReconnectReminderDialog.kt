@@ -36,6 +36,7 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
         when (key) {
             PendingSetting.FPS -> settings.fps.toString()
             PendingSetting.UI_SCALE -> settings.uiScalePercent.toString()
+            PendingSetting.RESOLUTION -> settings.resolutionPercent.toString()
             PendingSetting.CLARITY -> ClarityPreferences(context).clarity.key
             PendingSetting.FULL_SCREEN -> settings.fullScreen.toString()
             PendingSetting.MEDIA_KEYS -> MediaKeyPreferences(context).enabled.toString()
@@ -44,6 +45,8 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
             PendingSetting.AUDIO_DELAY -> audio.delayMillis.toString()
             PendingSetting.NAVIGATION_STREAM -> audio.navigationStream.toString()
             PendingSetting.MEDIA_STREAM -> audio.mediaStream.toString()
+            PendingSetting.CALL_STREAM -> audio.callStream.toString()
+            PendingSetting.CALL_QUIETER -> audio.callQuieterDb.toString()
             PendingSetting.WIRELESS_MODE -> "${wireless.wifiDirect}/${wireless.carHotspot}"
             PendingSetting.CAR_HOTSPOT_NAME -> wireless.carHotspotName
             PendingSetting.CAR_HOTSPOT_PASSWORD -> wireless.carHotspotPassword
@@ -58,6 +61,7 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
 private fun PendingSetting.label(): Int = when (this) {
     PendingSetting.FPS -> R.string.settings_fps
     PendingSetting.UI_SCALE -> R.string.settings_ui_scale
+    PendingSetting.RESOLUTION -> R.string.settings_resolution
     PendingSetting.CLARITY -> R.string.settings_clarity
     PendingSetting.FULL_SCREEN -> R.string.settings_full_screen
     PendingSetting.MEDIA_KEYS -> R.string.settings_media_keys
@@ -66,6 +70,8 @@ private fun PendingSetting.label(): Int = when (this) {
     PendingSetting.AUDIO_DELAY -> R.string.settings_audio_delay
     PendingSetting.NAVIGATION_STREAM -> R.string.settings_audio_navigation_stream
     PendingSetting.MEDIA_STREAM -> R.string.settings_audio_media_stream
+    PendingSetting.CALL_STREAM -> R.string.settings_audio_call_stream
+    PendingSetting.CALL_QUIETER -> R.string.settings_audio_call_quieter
     PendingSetting.WIRELESS_MODE -> R.string.settings_wireless_mode
     PendingSetting.CAR_HOTSPOT_NAME -> R.string.settings_car_hotspot_name
     PendingSetting.CAR_HOTSPOT_PASSWORD -> R.string.settings_car_hotspot_password

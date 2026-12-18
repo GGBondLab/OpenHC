@@ -44,6 +44,23 @@ class MediaKeyForwarderTest {
     }
 
     @Test
+    fun voiceKeysAreSentAsTheAssistantKeyOnlyWhenConfigured() {
+        val f = ready()
+        assertFalse(f.accepts(304))
+        assertFalse(f.onKey(304, true, 0, 1).handled, "默认不转语音键")
+        f.voiceKeys = setOf(304, 312)
+        assertTrue(f.accepts(312))
+        // 车机把一次按键发成立刻的一按一抬。
+        assertEquals(listOf("下231"), f.onKey(304, true, 0, 2).sent())
+        assertEquals(listOf("上231"), f.onKey(304, false, 0, 3).sent())
+        assertEquals(listOf("下231"), f.onKey(312, true, 0, 4).sent())
+        assertEquals(listOf("上231"), f.onKey(312, false, 0, 5).sent())
+        // 媒体键照旧。
+        assertEquals(listOf("下87"), f.onKey(87, true, 0, 6).sent())
+        assertEquals("语音助手(231)", MediaKeyForwarder.label(231))
+    }
+
+    @Test
     fun autoRepeatIsSwallowedNotForwarded() {
         val f = ready()
         assertEquals(listOf("下87"), f.onKey(87, true, 0, 10).sent())

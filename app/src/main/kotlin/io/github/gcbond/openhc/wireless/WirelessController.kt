@@ -520,11 +520,14 @@ class WirelessController(
                 io.github.gcbond.openhc.connection.ResolutionChoice.Auto,
                 settings.fps,
                 settings.uiScalePercent,
+                settings.resolutionPercent,
             )
         } catch (e: IllegalArgumentException) {
             return blocked(kind, WirelessNotice.StartFailed("屏幕参数不对：${e.message}"), AutoHold.START_FAILED)
         }
         io.github.gcbond.openhc.connection.DisplayArea.activeFullScreen = fullScreen
+        io.github.gcbond.openhc.connection.DisplayArea.declaredWidth = display.width
+        io.github.gcbond.openhc.connection.DisplayArea.declaredHeight = display.height
         Log.i(TAG, "画布 ${display.width}x${display.height}（全屏${if (fullScreen) "开" else "关"}）")
         val clarity = ClarityPreferences(app).clarity
         val audio = AudioPreferences(app).toSettings()
@@ -564,6 +567,7 @@ class WirelessController(
             carHotspot, carHotspotAutoOpen, dial,
         )
         attempt = current
+        current.wifiLock = DebugOverrides.holdWifiLowLatency(app, "无线 #${current.id}")
         // 点「开始」顺带拨的也记进拨号规则：自动拨号不再叠着拨这台手机。
         (reconnect ?: dial)?.let { triggers.commitDial(it.address, SystemClock.elapsedRealtime()) }
         inputTarget = current
@@ -951,6 +955,9 @@ class WirelessController(
         val sink = ForwardingSink()
         val startedAt = SystemClock.elapsedRealtime()
 
+        /** 仅调试构建的试验：这次连接期间拿着的 WiFi 低延迟锁（[DebugOverrides.holdWifiLowLatency]），收尾时放掉。 */
+        var wifiLock: AutoCloseable? = null
+
         /** 车机媒体键的去处（[MediaKeys]）：按键在主线程上转进来，投到协议线程上经桥接发给手机。 */
         val keys = MediaKeys.Target("无线 #$id") { key ->
             if (!tearingDown) runner.submit { MediaKeys.sendNow("无线 #$id", key, bridge::sendInput) }
@@ -1008,7 +1015,11 @@ class WirelessController(
         val runner: SocketRunner = SocketRunner(
             bridge,
             { event -> onProtocolEvent(this, event) },
-            SocketRunner.Options(threadName = "OpenHC-Wireless-$id", log = { Log.i(TAG, "[$id] 执行器：$it") }),
+            SocketRunner.Options(
+                threadName = "OpenHC-Wireless-$id",
+                log = { Log.i(TAG, "[$id] 执行器：$it") },
+                onThreadStart = io.github.gcbond.openhc.connection.SessionThreadPriority::apply,
+            ),
         )
         val causes = WirelessEndTracker()
         var touchNegotiated = false
@@ -1207,6 +1218,8 @@ class WirelessController(
         decoder?.close()
         // 3. 平台资源兜底：正常收尾时会话已经逐个关过，这里什么都不剩；执行器意外退出时靠这一步撤掉服务记录、拆 WiFi 网络。
         current.executor.closeAll()
+        current.wifiLock?.close()
+        current.wifiLock = null
         maybeFinish(current)
     }
 

@@ -10,6 +10,7 @@ import io.github.gcbond.openhc.core.session.SessionOutput
 import io.github.gcbond.openhc.platform.log.Log
 import io.github.gcbond.openhc.platform.media.MediaKeyForwarder
 import io.github.gcbond.openhc.platform.media.MediaKeySession
+import io.github.gcbond.openhc.wireless.DebugOverrides
 
 /**
  * 车机的方向盘、媒体键转给手机（全进程唯一；有线和无线同时只有一个连接）。日志标签 `OpenHC-Keys`。
@@ -53,6 +54,7 @@ object MediaKeys {
             }
             this.target = target
             target.keysReady = true
+            forwarder.voiceKeys = DebugOverrides.voiceKeys
             forwarder.ready = true
             Log.i(TAG, "按键已就绪（${target.label}）：方向盘、媒体键转给手机；替手机拿着媒体焦点：${yesNo(target.mediaFocus)}")
             updateSession("按键就绪")
@@ -122,7 +124,10 @@ object MediaKeys {
      * 调用方不要再往下派；返回 false 照常处理。
      */
     fun onWindowKey(event: KeyEvent): Boolean {
-        if (event.keyCode !in MediaKeyForwarder.KEY_CODES) return false
+        if (DebugOverrides.logAllKeys && event.repeatCount == 0) {
+            Log.i(TAG, "窗口收到按键 ${event.keyCode}（${KeyEvent.keyCodeToString(event.keyCode)}）${if (event.action == KeyEvent.ACTION_DOWN) "按下" else "抬起"}")
+        }
+        if (!forwarder.accepts(event.keyCode)) return false
         return handle(event, MediaKeyForwarder.Source.WINDOW)
     }
 

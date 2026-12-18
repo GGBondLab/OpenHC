@@ -44,7 +44,8 @@ internal object DecoderCatalog {
     }
 
     /**
-     * 能解 [width]×[height] 的解码器在前，硬件解码器在前；同一档里保持系统清单的顺序（一般是厂商推荐的顺序）。
+     * 能解 [width]×[height] 的解码器在前，硬件解码器在前，厂商专用的低延迟解码器（[VendorLowLatency.isDedicated]）在前；
+     * 同一档里保持系统清单的顺序（一般是厂商推荐的顺序）。
      * 清单查不到任何 H.264 解码器时返回空列表，调用方再按类型让系统挑。
      */
     fun candidates(width: Int, height: Int): List<Candidate> = decoders
@@ -62,7 +63,11 @@ internal object DecoderCatalog {
                     entry.capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency),
             )
         }
-        .sortedWith(compareByDescending<Candidate> { it.sizeSupported }.thenByDescending { it.hardware })
+        .sortedWith(
+            compareByDescending<Candidate> { it.sizeSupported }
+                .thenByDescending { it.hardware }
+                .thenByDescending { VendorLowLatency.isDedicated(it.name) },
+        )
 
     /** 安卓 10 起系统直接标明是否纯软件实现；更早只能按名字判断（系统自带的软件解码器有固定前缀）。 */
     private fun isHardware(info: MediaCodecInfo): Boolean {

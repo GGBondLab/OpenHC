@@ -7,12 +7,14 @@ import android.content.ContextWrapper
 import android.graphics.Color
 import android.os.Looper
 import android.util.AttributeSet
+import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.Window
 import android.widget.FrameLayout
+import io.github.gcbond.openhc.connection.DisplayArea
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.platform.media.DisplayRefreshRate
 import io.github.gcbond.openhc.platform.media.TouchMapper
@@ -149,6 +151,24 @@ class ProjectionView @JvmOverloads constructor(
         deliver(touchMapper.setViewport(viewport))
     }
 
+    /**
+     * 视图实际占的像素就是车机能给投屏的区域：车机若把屏幕的一部分留给系统（侧边栏等），这里会比整块屏小。
+     * 记下来给下次连接声明画布用（[DisplayArea.onProjectionArea]）；和本次声明的画布对不上时打日志，
+     * 说明这次手机按更宽的画布编码，画面放进这个视图会留黑边。
+     */
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        if (width <= 0 || height <= 0) return
+        DisplayArea.onProjectionArea(context, width, height, fullScreen)
+        val declaredWidth = DisplayArea.declaredWidth
+        val declaredHeight = DisplayArea.declaredHeight
+        Log.i(
+            TAG,
+            "投屏区域 ${width}x$height，本次声明画布 ${declaredWidth}x$declaredHeight" +
+                if (declaredWidth > 0 && (width != declaredWidth || height != declaredHeight)) "（不一致：按实测区域声明要下次连接才生效）" else "",
+        )
+    }
+
     // 触摸原样转给手机，本地没有点击动作，无障碍的 performClick 没有意义。
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -158,12 +178,15 @@ class ProjectionView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // 沉浸式布局开始前先置位：之后窗口的重新布局都按「投屏页在显示」处理，不再反推窗口大小。
+        DisplayArea.projectionVisible = true
         if (immersive) hideSystemBars()
     }
 
     override fun onDetachedFromWindow() {
         releaseTouches()
         restoreSystemBars()
+        DisplayArea.projectionVisible = false
         super.onDetachedFromWindow()
     }
 
@@ -229,6 +252,8 @@ class ProjectionView @JvmOverloads constructor(
     }
 
     private companion object {
+        const val TAG = "OpenHC-Projection"
+
         /** 按下点在黑边里、离画面边缘不超过这个距离时仍然接受（钳到边缘），方便从边缘滑入的手势。 */
         const val EDGE_SLOP_DP = 24f
     }

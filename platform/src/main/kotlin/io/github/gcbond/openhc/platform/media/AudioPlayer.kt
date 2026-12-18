@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
  * - **缓冲**（参数见 [AudioTuning]）：先攒够起播门槛再开始放；队列长期高于削峰目标就逐块丢最旧的，突发积压超过上限
  *   一次丢回目标；输出快放空（欠载，包括手机暂停播放）时暂停，重新攒够再放。策略在 [AudioJitterQueue]。
  * - **输出**：按 [usage] 设音轨的用途（媒体、导航、提示与语音、通话，见 [AudioUsage.attributes]），音量跟系统对应的那一档走；
- *   设置里给媒体、导航指定了声道号的按号建（[AudioTuning.streamFor]，建音轨见 [PcmTrack]）；
+ *   设置里给媒体、导航、通话指定了声道号的按号建（[AudioTuning.streamFor]，建音轨见 [PcmTrack]）；
  *   安卓 8.0 起按 [AudioTuning.lowLatency] 向系统要低延迟的输出路径。本类不申请音频焦点（见 [AudioFocusController]），
  *   失去焦点时由调用方用 [setVolume] 压低或静音。
  * - **延迟**：播放线程每隔一会儿算一次 [latency]（队列、解码、音轨已写未播、硬件四段），日志用。
@@ -29,6 +29,8 @@ class AudioPlayer(
     private val listener: Listener = Listener { },
     val tuning: AudioTuning = AudioTuning(),
     val usage: AudioUsage = AudioUsage.MEDIA,
+    /** 写音轨前乘的固定增益（1 原样）；只有导航那一路会大于 1，见 [AudioTuning.gainFor]。 */
+    val gain: Float = 1f,
 ) : Closeable {
 
     enum class Encoding { PCM_16, AAC }
@@ -124,11 +126,22 @@ class AudioPlayer(
         trimHoldMillis = tuning.trimHoldMillis.toLong(),
         trimSpacingMillis = tuning.trimSpacingMillis.toLong(),
         trimStepFrames = tuning.trimStepFrames(format.sampleRate),
-        startWindowMillis = tuning.startWindowMillis.toLong(),
+        startWindowMillis = tuning.effectiveStartWindowMillis.toLong(),
+        steadyTrim = tuning.steadyTrim,
+        startTrimAfterIdleMillis = tuning.startTrimAfterIdleMillis.toLong(),
+        overflowToFrames = tuning.overflowToFrames(format.sampleRate),
     )
 
     @Volatile
     private var closed = false
+
+    /** 留住晚到的数据时按水位小幅变速（[DriftController]），把多出来的延迟慢慢收回、抵掉时钟漂移；别的照旧原样写。 */
+    private val drift = if (tuning.keepLateData) DriftController(tuning.targetTotalMillis) else null
+
+    /** 当前播放速度（1 是原样），给日志看。 */
+    @Volatile
+    var playbackSpeed: Double = 1.0
+        private set
 
     private val thread = Thread({ run() }, "OpenHC-AudioPlayer-${usage.name.lowercase()}")
 
@@ -149,15 +162,25 @@ class AudioPlayer(
     private var decoderErrors = 0
     private var presentationUs = 0L
     private var pcm = ByteArray(PCM_SCRATCH)
+
+    /** 加增益的临时缓冲（只在播放线程上访问）；[gain] 为 1 时不用。 */
+    private var gainBuffer = ByteArray(0)
     private val info = MediaCodec.BufferInfo()
     private var reportedDropped = 0L
     private var appliedVolume = 1f
     private val timestamp = AudioTimestamp()
     private var latencyAt = 0L
 
+    /** 上次的播放头位置和它从什么时候起没动（见 [checkStarved]）。 */
+    private var lastHead = -1L
+    private var headStuckSinceNanos = 0L
+
     /** 送进解码器、解出来的帧数：差值就是还在解码器里的。 */
     private var decoderInFrames = 0L
     private var decoderOutFrames = 0L
+
+    /** 变速用（只在有 [drift] 时有），跟着音轨的声道数建。 */
+    private var converter: PcmRateConverter? = null
 
     /** 最近一次算出的延迟拆分（播放线程约每 250ms 更新一次）；还没开始放时为 null。 */
     @Volatile
@@ -254,6 +277,7 @@ class AudioPlayer(
                     if (playing) decoder?.let { drainQuietly(it, 0L) }
                     checkStarved()
                 } else {
+                    drift?.let { playbackSpeed = it.update(queue.bufferedFrames * 1000.0 / format.sampleRate, nowMillis()) }
                     when (format.encoding) {
                         Encoding.PCM_16 -> writePcm(chunk.data, 0, chunk.data.size)
                         Encoding.AAC -> decode(chunk.data)
@@ -289,11 +313,14 @@ class AudioPlayer(
         }
         val created = built.track
         track = created
+        converter = if (drift != null) PcmRateConverter(channels) else null
         trackRate = sampleRate
         trackChannels = channels
         trackFrameBytes = frameBytes
         framesWritten = 0
         playing = false
+        lastHead = -1L
+        headStuckSinceNanos = 0L
         latency = null
         applyVolume(true)
         emit(
@@ -343,9 +370,32 @@ class AudioPlayer(
         return if (trackRate == format.sampleRate) frames else frames * trackRate / format.sampleRate
     }
 
-    /** 写一段 16 位小端 PCM；没在放就先开始放（数据已经攒够了才会到这里）。 */
-    private fun writePcm(data: ByteArray, offset: Int, length: Int) {
+    /** 写一段 16 位小端 PCM；没在放就先开始放（数据已经攒够了才会到这里）。有 [converter] 时先按 [playbackSpeed] 变速。 */
+    private fun writePcm(input: ByteArray, inputOffset: Int, inputLength: Int) {
         val t = track ?: return
+        val conv = converter
+        val data: ByteArray
+        val offset: Int
+        val length: Int
+        if (conv != null && inputLength % trackFrameBytes == 0) {
+            length = conv.process(input, inputOffset, inputLength, playbackSpeed)
+            data = conv.output
+            offset = 0
+        } else {
+            data = input
+            offset = inputOffset
+            length = inputLength
+        }
+        if (length == 0) return
+        // 先乘增益再写音轨；超出 16 位范围的采样由 PcmGain 夹住。
+        var source = data
+        var sourceOffset = offset
+        if (gain != 1f && length > 0) {
+            if (gainBuffer.size < length) gainBuffer = ByteArray(length)
+            PcmGain.apply(data, offset, length, gain, gainBuffer)
+            source = gainBuffer
+            sourceOffset = 0
+        }
         if (!playing) {
             t.play()
             playing = true
@@ -359,7 +409,7 @@ class AudioPlayer(
         }
         var done = 0
         while (done < length && !closed) {
-            val n = t.write(data, offset + done, length - done, AudioTrack.WRITE_BLOCKING)
+            val n = t.write(source, sourceOffset + done, length - done, AudioTrack.WRITE_BLOCKING)
             if (n < 0) {
                 fatal("AudioTrack.write 返回 $n")
                 return
@@ -376,23 +426,46 @@ class AudioPlayer(
         val volume = requestedVolume
         if (!force && volume == appliedVolume) return
         try {
-            t.setVolume(volume)
+            t.setVolume(volume * tuning.volumeFactor(usage))
             appliedVolume = volume
         } catch (e: IllegalStateException) {
             // 音轨刚好在释放：下一块数据时再设。
         }
     }
 
-    /** 队列空了：AudioTrack 里也快放完时暂停，等重新攒够再放。 */
+    /**
+     * 队列空了：AudioTrack 里也快放完时暂停，等重新攒够再放。
+     *
+     * 有的车机在缓冲快空时读头会停在离尾部一小段距离不动，等不到「读头追上尾部」就永远算在出声，
+     * 导航、语音的焦点也一直不放。所以读头停住这么久也按放完处理。
+     */
     private fun checkStarved() {
         val t = track ?: return
         if (!playing || queue.bufferedFrames > 0) return
         val head = t.playbackHeadPosition.toLong() and UINT32
         val left = (framesWritten - head) and UINT32
-        if (left > trackRate.toLong() * LOW_WATER_MILLIS / 1000) return
+        if (left <= trackRate.toLong() * tuning.lowWaterMillis / 1000) {
+            pauseAndStarve(t)
+            return
+        }
+        if (head != lastHead) {
+            lastHead = head
+            headStuckSinceNanos = 0L
+            return
+        }
+        val now = System.nanoTime()
+        if (headStuckSinceNanos == 0L) headStuckSinceNanos = now
+        if (now - headStuckSinceNanos >= HEAD_STUCK_NANOS) pauseAndStarve(t)
+    }
+
+    /** 暂停并当作放空：之后有新数据时 [writePcm] 会重新开始放。 */
+    private fun pauseAndStarve(t: AudioTrack) {
         t.pause()
         playing = false
+        lastHead = -1L
+        headStuckSinceNanos = 0L
         queue.onStarved()
+        drift?.onStall(nowMillis())
         emit(Event.Starved(queue.starvations))
     }
 
@@ -538,6 +611,8 @@ class AudioPlayer(
         t.release()
     }
 
+    private fun nowMillis(): Long = System.nanoTime() / 1_000_000L
+
     private fun emit(event: Event) {
         try {
             listener.onAudioPlayerEvent(event)
@@ -550,8 +625,8 @@ class AudioPlayer(
         const val POLL_MILLIS = 10L
         const val LATENCY_REFRESH_NANOS = 250_000_000L
 
-        /** AudioTrack 里剩下不到这么多毫秒、队列又空着，就算放空。 */
-        const val LOW_WATER_MILLIS = 10L
+        /** 队列空着、播放头这么久没动，就当作放完（见 [checkStarved]）。 */
+        const val HEAD_STUCK_NANOS = 250_000_000L
         const val INPUT_TIMEOUT_US = 10_000L
 
         /** 送进一帧后等它解出来的上限。 */
