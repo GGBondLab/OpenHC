@@ -12,28 +12,37 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.gcbond.openhc.R
 import io.github.gcbond.openhc.settings.AppSettings
+import io.github.gcbond.openhc.settings.ThemeMode
 
-/** 页面顶上正中的深浅色切换：太阳是浅色，月亮是深色。点了马上换、记进设置。 */
+/** 页面顶上正中的深浅色切换：中间「自动」跟随车机昼夜，两边是浅色、深色；点了马上换、记进设置。 */
 @Composable
 internal fun ThemeToggle(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val settings = remember(context) { AppSettings(context) }
     val compact = LocalCompact.current
-    val pick = { dark: Boolean ->
-        Palette.dark = dark
-        settings.darkTheme = dark
+    var mode by remember { mutableStateOf(settings.themeMode) }
+    val night = isSystemNight(LocalConfiguration.current.uiMode)
+    val window = context.findWindow()
+    val pick = { next: ThemeMode ->
+        mode = next
+        settings.themeMode = next
+        applyDark(next.isDark(night), window)
     }
     Row(
         modifier
@@ -44,8 +53,9 @@ internal fun ThemeToggle(modifier: Modifier = Modifier) {
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        ThemeChoice(Glyphs.Sun, stringResource(R.string.theme_light), !Palette.dark, Palette.Sun, compact) { pick(false) }
-        ThemeChoice(Glyphs.Moon, stringResource(R.string.theme_dark), Palette.dark, Palette.Moon, compact) { pick(true) }
+        ThemeChoice(Glyphs.Auto, stringResource(R.string.settings_choice_auto), mode == ThemeMode.AUTO, Palette.Accent, compact) { pick(ThemeMode.AUTO) }
+        ThemeChoice(Glyphs.Sun, stringResource(R.string.theme_light), mode == ThemeMode.LIGHT, Palette.Sun, compact) { pick(ThemeMode.LIGHT) }
+        ThemeChoice(Glyphs.Moon, stringResource(R.string.theme_dark), mode == ThemeMode.DARK, Palette.Moon, compact) { pick(ThemeMode.DARK) }
     }
 }
 

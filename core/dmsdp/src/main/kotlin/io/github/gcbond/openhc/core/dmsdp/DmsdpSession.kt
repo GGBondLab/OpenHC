@@ -296,6 +296,14 @@ class DmsdpSession(
         return out.list
     }
 
+    /** 把车机当前的深浅模式告诉手机（[DayNightMode]）；控制连接没加密或会话已结束时什么都不发。 */
+    fun sendDayNightMode(night: Boolean): List<DmsdpOutput> {
+        if (failed || closed || controlState != ControlState.ENCRYPTED) return emptyList()
+        val out = Outputs()
+        sendRecord(DayNightMode.MODULE, DayNightMode.TYPE, DayNightMode.json(night), out)
+        return out.list
+    }
+
     /**
      * 把车机这边的音频焦点变化告诉手机：设备消息 module 4，type 是 [CarAudioFocus.type]，数据是本机设备 ID（UTF-8）。
      * 没声明扬声器、控制连接不在加密状态、会话已经结束时什么都不发（返回空列表），不抛异常。

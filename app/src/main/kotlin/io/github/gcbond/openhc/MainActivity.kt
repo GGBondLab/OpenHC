@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import io.github.gcbond.openhc.audio.MicPermission
@@ -50,9 +52,11 @@ import io.github.gcbond.openhc.ui.HomeActions
 import io.github.gcbond.openhc.ui.HomeScreen
 import io.github.gcbond.openhc.ui.OpenHcTheme
 import io.github.gcbond.openhc.ui.Palette
+import io.github.gcbond.openhc.ui.applyDark
 import io.github.gcbond.openhc.ui.ProjectionScreen
 import io.github.gcbond.openhc.ui.ReconnectReminderDialog
 import io.github.gcbond.openhc.ui.SettingsScreen
+import io.github.gcbond.openhc.ui.isSystemNight
 import io.github.gcbond.openhc.ui.WirelessActions
 import io.github.gcbond.openhc.ui.pendingSettingsSnapshot
 import io.github.gcbond.openhc.wireless.WirelessController
@@ -133,6 +137,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 车机切昼夜（uiMode 配置，清单里声明了不重建界面）：跟随模式下界面跟着换。 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTheme()
+    }
+
+    /** 界面深浅色：默认跟随车机昼夜，设置里固定过就按固定的；顺带把车机的昼夜告诉手机。 */
+    private fun applyTheme() {
+        val uiMode = resources.configuration.uiMode
+        val night = isSystemNight(uiMode)
+        val dark = settings.themeMode.isDark(night)
+        Log.i(TAG, "车机昼夜：${if (night) "黑夜" else "白天"}（uiMode=$uiMode，主题设置 ${settings.themeMode}，界面${if (dark) "深色" else "浅色"}）")
+        applyDark(dark, window)
+        controller.sendDayNight(night)
+        wireless.sendDayNight(night)
+    }
+
     /**
      * 记下 Activity 窗口大小（像素）。车机把屏幕的一部分留给系统时，应用窗口比整屏小；沉浸式投屏时投屏视图
      * 就是这块窗口，所以这里量到的尺寸连接时直接能用（见 [io.github.gcbond.openhc.connection.DisplayArea.screenFor]）。
@@ -182,7 +203,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = AppSettings(this)
-        Palette.dark = settings.darkTheme
+        applyTheme()
         val identity = IdentityLoader.load(this)
         val actions = HomeActions(
             onStart = { requestStart(StartKind.START) },
@@ -373,6 +394,12 @@ private fun AppRoot(
         screen = Screen.SETTINGS
     }
 
+    // 投屏开始时补发一次昼夜；night 不当键，免得切昼夜时和 applyTheme 重复发。
+    val night = isSystemNight(LocalConfiguration.current.uiMode)
+    LaunchedEffect(state.phase, wState.phase) {
+        if (state.phase == Phase.PROJECTING) controller.sendDayNight(night)
+        if (wState.phase == WirelessPhase.PROJECTING) wireless.sendDayNight(night)
+    }
     LaunchedEffect(state.phase, state.attempt, wState.phase, wState.attempt) {
         when {
             wirelessProjecting && autoShownWireless != wState.attempt -> {

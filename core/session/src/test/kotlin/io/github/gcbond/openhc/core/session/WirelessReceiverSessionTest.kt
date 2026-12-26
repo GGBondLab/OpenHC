@@ -724,6 +724,10 @@ class WirelessReceiverSessionTest {
         assertEquals(NearbySession.deviceId(Synthetic.IDENTITY.host, Synthetic.BLUETOOTH), config.deviceId)
         assertEquals("3", config.authDeviceInfo()["CONNECT_ABILITY_KEY"])
         assertEquals("1", WirelessSynthetic.config(supportsUsb = false).authDeviceInfo()["CONNECT_ABILITY_KEY"])
+        // 深浅模式的「先声明」：手机读 DAY_NIGHT_MODE 决定跟不跟随，之后才认 501。
+        assertEquals("pending", config.authDeviceInfo()["DAY_NIGHT_MODE"])
+        assertEquals("night", WirelessSynthetic.config(dayNight = "night").authDeviceInfo()["DAY_NIGHT_MODE"])
+        assertFailsWith<IllegalArgumentException> { WirelessSynthetic.config(dayNight = "dark") }
         assertTrue(config.qrCode(WirelessSynthetic.PIN).endsWith("&pin=${WirelessSynthetic.PIN}&ability=6"))
         assertTrue(WirelessSynthetic.config(supportsUsb = false).qrCode("000000").endsWith("&ability=4"))
         assertFalse(config.authConfig(WirelessSynthetic.PIN).usbConnection)

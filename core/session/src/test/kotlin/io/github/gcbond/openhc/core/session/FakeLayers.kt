@@ -44,6 +44,7 @@ internal object Synthetic {
         controlLocalFilter: Boolean = true,
         wallMillis: Long = 1_767_312_000_000L,
         audio: AudioSettings? = null,
+        dayNight: String = "pending",
     ) = ReceiverConfig(
         identity = IDENTITY,
         bluetoothAddress = BLUETOOTH,
@@ -51,6 +52,7 @@ internal object Synthetic {
         controlPort = port,
         display = display,
         authEnvelopeVersion = ENVELOPE_VERSION,
+        dayNight = dayNight,
         trustStore = InMemoryTrustStore(),
         controlBindHost = controlBindHost,
         controlLocalFilter = controlLocalFilter,
