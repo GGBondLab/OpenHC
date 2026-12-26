@@ -1,6 +1,8 @@
 # 更新记录
 
-## 0.3.1（2026-12-26）
+## 0.3.1 预发布（2026-12-26）
+
+- 本次重新打包已关闭媒体和导航信息同步，旧版开关不再生效。音乐播放、导航播报和方向盘按键仍可使用。
 
 - 手机镜像横竖屏分别记住小窗大小，首次转横屏时自动放大，放大后按「全屏显示」设置隐藏或保留底部导航栏。恢复竖屏或缩小后还原系统栏。
 - 新增「设置 → 投屏模式」。默认仍为 HiCar 桌面，支持的手机和车型可以选择手机镜像，部分应用可切换为独立投屏。悬浮窗可拖动、缩放和收起，设置页有操作图解。
@@ -12,7 +14,6 @@
 - 新增自动主题，有线和无线投屏都可同步车机昼夜状态。升级后保留手动选择的深浅色（USTHzhanglu，#228）。
 
 - 移植 LinkeZhang 的无线麦克风（[4ff30bd](https://github.com/LinkeZhang/OpenHC/commit/4ff30bd28f0cc439ddfbdae02f48aa8de7e8b9a8)）、小艺音量修复（[bb700f9](https://github.com/LinkeZhang/OpenHC/commit/bb700f976895ccea92f1bdbe88ca927b057b185e)、[39f0df4](https://github.com/LinkeZhang/OpenHC/commit/39f0df43fc242d99263b470881eebad401eed655)）和虚拟 Modem 通话音频（[39f0df4](https://github.com/LinkeZhang/OpenHC/commit/39f0df43fc242d99263b470881eebad401eed655)）。
-- 「设置 → 手机信息」新增媒体和导航两个独立开关，默认关闭，下次连接时请求手机授权。
 
 - 开机连接可选自动、优先有线、优先无线。关闭无线自动连接时仍会等插线（nxcare，#150）。
 - 自动分辨率按可用窗口和投屏区域计算，切换分屏后重新测量（USTHzhanglu，#177）。

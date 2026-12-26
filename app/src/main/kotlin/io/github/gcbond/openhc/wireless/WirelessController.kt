@@ -36,7 +36,6 @@ import io.github.gcbond.openhc.core.session.SocketRunner
 import io.github.gcbond.openhc.core.session.VideoParameters
 import io.github.gcbond.openhc.core.session.WirelessEndReason
 import io.github.gcbond.openhc.core.session.WirelessEvent
-import io.github.gcbond.openhc.info.PhoneInfoFeed
 import io.github.gcbond.openhc.core.session.WirelessReceiverConfig
 import io.github.gcbond.openhc.core.session.WirelessReceiverSession
 import io.github.gcbond.openhc.core.session.WirelessRunnerBridge
@@ -570,7 +569,8 @@ class WirelessController(
                 timeouts = WirelessNetworkPlan.timeouts(),
                 audio = audio,
                 mic = mic,
-                phoneData = PhoneInfoFeed.options(settings),
+                // 暂停手机信息同步，升级时也不读取旧版保存的媒体和导航开关。
+                phoneData = null,
                 mirror = mirror,
                 independentLayout = settings.independentLayout,
             )
@@ -986,7 +986,6 @@ class WirelessController(
         var wifiLock: AutoCloseable? = null
 
         /** 车机媒体键的去处（[MediaKeys]）：按键在主线程上转进来，投到协议线程上经桥接发给手机。 */
-        val phoneInfo = PhoneInfoFeed(config.phoneData)
         val keys = MediaKeys.Target("无线 #$id", config.mediaKeyInput) { key ->
             if (!tearingDown) runner.submit { MediaKeys.sendNow("无线 #$id", key, bridge::sendInput) }
         }
@@ -1121,10 +1120,7 @@ class WirelessController(
 
     /** 会话事件（TCP 段与认证），在协议线程上。 */
     private fun onProtocolEvent(current: Attempt, event: SessionEvent) {
-        if (event is SessionEvent.PhoneData) {
-            current.phoneInfo.accept(event, current.keys)
-            return
-        }
+        if (event is SessionEvent.PhoneData) return
         if (event is SessionEvent.Diagnostic) Log.d(TAG, "[${current.id}] $event") else Log.i(TAG, "[${current.id}] $event")
         // 在协议线程上同步建好解码器：之后的帧也在这个线程上送，保证第一帧到时解码器已经接上。
         if (event is SessionEvent.VideoNegotiated) prepareDecoder(current, event.video)
@@ -1251,7 +1247,6 @@ class WirelessController(
         if (current.tearingDown) return
         current.tearingDown = true
         current.inputReady = false
-        current.phoneInfo.close()
         MediaKeys.gone(current.keys)
         // 0. 先停广播：收尾可能要几秒，别让手机这时再按广播连过来。
         current.beacon?.stop("连接收尾")

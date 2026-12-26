@@ -114,6 +114,25 @@ class PhoneDataTest {
     }
 
     @Test
+    fun disabledDataDoesNotSubscribeOnDisplayOrOpenPortsOrDeliverUnsolicitedUpdates() {
+        val disabled = session(phoneData = null)
+        val display = phone.encryptedRecord(5, -1, hex("e5ff"))
+        val ready = disabled.feed(DmsdpChannel.CONTROL, display)
+        assertTrue(ready.any { it is DmsdpEvent.DisplayPortAnnounced })
+        assertTrue(records(ready).none { it.first == 514 })
+        // 新旧手机可能直接发送端口、授权结果或信息。关闭时不据此建立数据连接或向上层交付。
+        for ((type, text) in listOf(
+            17 to """{"cmdId":5,"port":41001}""",
+            514 to """{"ResponseAAData":{"MEDIA":true,"NAVIGATION":true}}""",
+            515 to """{"MediaData":{"Name":"Example"}}""",
+            517 to """{"type":"create","navData":{"Distance":200}}""",
+            503 to """{"navFocus":"HICAR"}""",
+        )) {
+            assertIs<DmsdpEvent.UnhandledDeviceData>(disabled.record(type, text).single())
+        }
+    }
+
+    @Test
     fun subscriptionReplyListsWhatThePhoneGives() {
         val session = session()
         val event = assertIs<DmsdpEvent.PhoneDataSubscription>(

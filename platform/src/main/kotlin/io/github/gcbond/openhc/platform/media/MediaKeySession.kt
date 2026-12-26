@@ -2,7 +2,6 @@ package io.github.gcbond.openhc.platform.media
 
 import android.content.Context
 import android.content.Intent
-import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -14,7 +13,7 @@ import java.io.Closeable
 /**
  * 媒体按钮会话：本应用不在前台时，系统按「谁在放媒体声音」把方向盘、媒体按钮派给它。
  *
- * - 建好就是活动的，未收到手机媒体信息时默认「正在播放」，声明播放、暂停、播放暂停、上一首、下一首、停止。
+ * - 建好就是活动的，播放状态固定为「正在播放」，声明播放、暂停、播放暂停、上一首、下一首、停止。
  *   安卓 8.0 起系统主要看哪个应用最近在放媒体声音（我们正放着手机的音乐），8.0 以下看活动会话和播放状态。
  * - 按键原样交给 [Listener.onMediaKey]（按下、抬起都有）；它返回 false 的才按系统默认方式转成播放控制命令。
  *   播放控制命令（来自车机界面上的媒体控件等）交给 [Listener.onCommand]。
@@ -46,31 +45,6 @@ class MediaKeySession(context: Context, tag: String, private val listener: Liste
                 .build(),
         )
         session.isActive = true
-    }
-
-    private var lastInfo: MediaMetadata? = null
-
-    fun update(info: MediaMetadata?, status: Int?, seconds: Long?) {
-        if (closed) return
-        val state = when (status) {
-            3 -> PlaybackState.STATE_PLAYING
-            2 -> PlaybackState.STATE_PAUSED
-            else -> PlaybackState.STATE_NONE
-        }
-        try {
-            if (lastInfo !== info) {
-                session.setMetadata(info)
-                lastInfo = info
-            }
-            session.setPlaybackState(
-                PlaybackState.Builder().setActions(ACTIONS)
-                    .setState(state, seconds?.times(1000) ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-                        if (state == PlaybackState.STATE_PLAYING) 1f else 0f)
-                    .build(),
-            )
-        } catch (_: RuntimeException) {
-            // 车机媒体服务不可用不影响转键或投屏。
-        }
     }
 
     override fun close() {

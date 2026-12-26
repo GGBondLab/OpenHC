@@ -34,14 +34,6 @@ class AppSettings(context: Context) {
         get() = independentLayoutFromName(prefs.getString(KEY_INDEPENDENT_LAYOUT, null))
         set(value) = prefs.edit { putString(KEY_INDEPENDENT_LAYOUT, value.name) }
 
-    var shareMedia: Boolean
-        get() = prefs.getBoolean("phone_media", false)
-        set(value) = prefs.edit { putBoolean("phone_media", value) }
-
-    var shareNavigation: Boolean
-        get() = prefs.getBoolean("phone_navigation", false)
-        set(value) = prefs.edit { putBoolean("phone_navigation", value) }
-
     /** 声明给手机的帧率；0 表示按屏幕刷新率。 */
     var fps: Int
         get() = prefs.getInt(KEY_FPS, 0).coerceAtLeast(0)
