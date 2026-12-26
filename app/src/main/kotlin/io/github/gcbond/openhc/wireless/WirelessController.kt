@@ -253,13 +253,16 @@ class WirelessController(
     }
 
     /**
-     * 点「开始」时顺带拨的手机：最近连成功的那台、蓝牙正连着车机、读得到设备名才拨。是用户点的，不看「自动连接手机」开关、
+     * 点「开始」时顺带拨的手机：最近连成功的那台，读得到设备名就拨。是用户点的，不看「自动连接手机」开关、
      * 冷却和「一次蓝牙连接只拨一次」。
+     *
+     * 以前还要求经典蓝牙已经连着车机，那样手机得先自己连一次（或者在 HiCar 里手动点回连）。但点「开始」时人就在车里，
+     * 拨号本身会把蓝牙连接拉起来，手机先从车机这边收到 HiCar 请求就不用扫码了；拨不通只记一笔，接着等扫码
+     * （[WirelessReceiverSession.startWithDial]）。名字读不到时不拨：拨号要拿它当业务标签。
      */
     private fun manualDialTarget(): ReconnectTarget? {
         val last = wirelessPrefs.lastPhone ?: return null
         val adapter = BluetoothStatus.adapter(app) ?: return null
-        if (phoneConnected(adapter, last) != true) return null
         val name = phoneName(adapter, last) ?: return null
         return ReconnectTarget(last, name)
     }
