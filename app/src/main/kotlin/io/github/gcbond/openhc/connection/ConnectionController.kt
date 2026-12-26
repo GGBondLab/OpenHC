@@ -16,6 +16,7 @@ import io.github.gcbond.openhc.audio.MicPermission
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.info.PhoneInfoFeed
@@ -224,6 +225,13 @@ class ConnectionController(context: Context) {
         beginAttempt()
     }
 
+    internal fun sendMirror(command: MirrorCommand) {
+        val current = inputTarget ?: return
+        current.runner.submit {
+            if (current !== inputTarget) emptyList() else current.session.sendMirror(command)
+        }
+    }
+
     /** 把车机当前的深浅模式（501）告诉手机；还没连上时不发（声明已在认证应答里带过）。 */
     fun sendDayNight(night: Boolean) {
         val current = inputTarget ?: return
@@ -342,10 +350,9 @@ class ConnectionController(context: Context) {
             DeviceInfo.systemBluetoothAddress(), settings.manualBluetoothAddress, settings::generatedBluetoothAddress,
         )
         val fullScreen = settings.fullScreen
+        val mirror = settings.phoneMirrorEnabled
         val display = try {
-            DisplayPlan.resolve(
-                DisplayArea.screenFor(app, fullScreen), ResolutionChoice.Auto, settings.fps, settings.uiScalePercent, settings.resolutionPercent,
-            )
+            DisplayArea.forConnection(app, settings, fullScreen, mirror)
         } catch (e: IllegalArgumentException) {
             return block(Notice.StartFailed("屏幕参数不对：${e.message}"))
         }
@@ -376,6 +383,8 @@ class ConnectionController(context: Context) {
                 audio = audio,
                 mic = mic,
                 phoneData = PhoneInfoFeed.options(settings),
+                mirror = mirror,
+                independentLayout = settings.independentLayout,
             )
         } catch (e: IllegalArgumentException) {
             return block(Notice.StartFailed("配置不合法：${e.message}"))
@@ -426,7 +435,7 @@ class ConnectionController(context: Context) {
 
         /** 车机媒体键的去处（[MediaKeys]）：按键在主线程上转进来，投到协议线程上发给手机。 */
         val phoneInfo = PhoneInfoFeed(config.phoneData)
-        val keys = MediaKeys.Target("有线 #$id") { key ->
+        val keys = MediaKeys.Target("有线 #$id", config.mediaKeyInput) { key ->
             if (!tearingDown) runner.submit { MediaKeys.sendNow("有线 #$id", key, session::sendInput) }
         }
 
@@ -452,9 +461,9 @@ class ConnectionController(context: Context) {
         )
 
         init {
-            mic.attach { bytes, done ->
+            mic.attach { bytes, takeIfCurrent ->
                 runner.submit { now ->
-                    done()
+                    if (!takeIfCurrent()) return@submit emptyList()
                     session.sendMicAudio(bytes, 0, bytes.size, now)
                 }
             }
@@ -467,7 +476,6 @@ class ConnectionController(context: Context) {
         /** 有线会话走到过「发 carInfo」或之后的状态：可能已经用掉了这次插入（有线会话没按时报结束时据此判断要不要拔线重插）。 */
         var carInfoMaybeSent = false
         var touchNegotiated = false
-        var keyNegotiated = false
         @Volatile
         var tearingDown = false
         var finished = false
@@ -502,6 +510,10 @@ class ConnectionController(context: Context) {
 
         override fun onAccessUnit(unit: AccessUnit) {
             target?.onAccessUnit(unit)
+        }
+
+        override fun onVideoSuppressed() {
+            target?.onVideoSuppressed()
         }
     }
 
@@ -551,13 +563,12 @@ class ConnectionController(context: Context) {
             is SessionEvent.ControlListening -> startWired(current, event.port)
             is SessionEvent.VideoNegotiated -> {
                 current.touchNegotiated = event.video.touchInput
-                current.keyNegotiated = event.video.keyInput
-                MediaKeys.negotiated(current.keys, current.config.mediaKeyInput, event.video.keyInput)
+                MediaKeys.negotiated(current.keys, event.video.keyInput)
             }
             // PLAY 只在回控连上后才发：手机接受了 PLAY，回控就绪。
             SessionEvent.PlayAccepted -> {
                 current.inputReady = current.touchNegotiated && !current.tearingDown
-                if (current.keyNegotiated && !current.tearingDown) MediaKeys.ready(app, current.keys)
+                if (!current.tearingDown) MediaKeys.ready(app, current.keys)
             }
             is SessionEvent.DeviceSessionReady -> CarHome.onDeviceSessionReady()
             SessionEvent.ProjectionPaused -> CarHome.onProjectionPaused("有线 #${current.id}")

@@ -68,7 +68,7 @@ class MicParameters(
     /** 位深。本机只送 16 位。 */
     val bitsPerSample: Int,
     val codec: MicCodec,
-    /** `ParaAudio` 原文（只有采样参数，不含标识）。 */
+    /** `ParaAudio` 原文，仅供调用方使用。 */
     val parameters: String,
 ) {
     /** 一个采样帧（所有声道）的字节数。 */
@@ -82,7 +82,7 @@ class MicParameters(
         sampleRate == other.sampleRate && channels == other.channels && bitsPerSample == other.bitsPerSample && codec == other.codec
 
     override fun toString() =
-        "麦克风会话 $dataSessionId（${sampleRate}Hz / $channels 声道 / $bitsPerSample 位，${codec.label}）"
+        "麦克风会话（${sampleRate}Hz / $channels 声道 / $bitsPerSample 位，${codec.label}）"
 
     companion object {
         const val CHUNKS_PER_SECOND = 50
@@ -139,7 +139,7 @@ class MicSummary internal constructor(
     /** 连接还没建立或格式对不上而丢掉的声音块数。 */
     val dropped: Long,
 ) {
-    override fun toString() = "麦克风汇总：会话 $dataSessionId｜" +
+    override fun toString() = "麦克风汇总：" +
         (if (serverPort == 0) "没回 SETUP" else "数据端口 $serverPort") + "｜手机连入：${if (connected) "是" else "否"}｜" +
         "送出 $packets 包 $bytes 字节、约 ${audioMillis}ms 声音｜丢弃 $dropped 块"
 }
@@ -149,16 +149,16 @@ sealed class MicEvent {
 
     /** 手机要用车机麦克风（触发 OPTIONS），已回 200 并发出能力协商。 */
     class Requested(val parameters: MicParameters) : MicEvent() {
-        override fun toString() = "手机要用车机麦克风：$parameters，ParaAudio=${parameters.parameters}"
+        override fun toString() = "手机要用车机麦克风：$parameters"
     }
 
-    /** 手机发来 SETUP（它的收端端口是 [clientPort]），车机正在开数据端口。[headers] 是 SETUP 的全部头部，原样列出。 */
+    /** 手机发来 SETUP（它的收端端口是 [clientPort]），车机正在开数据端口。[headers] 保留 SETUP 的全部头部。 */
     class SetupReceived(
         val parameters: MicParameters,
         val clientPort: Int,
         val headers: List<Pair<String, String>>,
     ) : MicEvent() {
-        override fun toString() = "手机发来麦克风 SETUP（client_port=$clientPort），开数据端口；头部 ${describeHeaders(headers)}"
+        override fun toString() = "手机发来麦克风 SETUP（${headers.size} 个头部），开数据端口"
     }
 
     /** 数据端口开好、200 已回，等手机连进来。 */
@@ -173,7 +173,7 @@ sealed class MicEvent {
 
     /** 手机改了采样参数（`AudioParameter`）：之后按新参数送。 */
     class ParametersChanged(val parameters: MicParameters) : MicEvent() {
-        override fun toString() = "手机改了麦克风参数：$parameters，ParaAudio=${parameters.parameters}"
+        override fun toString() = "手机改了麦克风参数：$parameters"
     }
 
     /** 数据会话结束：停止采集。 */
@@ -186,10 +186,6 @@ sealed class MicEvent {
         override fun toString() = message
     }
 }
-
-/** 把头部列成一行（每个值至多 200 字符），给诊断用。头部里只有会话号、端口、加密能力这类协商参数。 */
-internal fun describeHeaders(headers: List<Pair<String, String>>): String =
-    headers.joinToString("；") { (name, value) -> "$name: ${value.take(200)}" }
 
 /**
  * 麦克风数据会话交给上层的出口：在协议线程上同步调用，回调里不要阻塞（采集要在自己的线程上开）；

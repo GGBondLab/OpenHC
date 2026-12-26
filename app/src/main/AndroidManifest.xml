@@ -67,6 +67,7 @@
         再开着「开机静默连接」时开机不打开界面，在后台起前台服务等手机，手机连上时才把界面带到前台（同样要悬浮窗权限）。
     -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 手机镜像也用这项权限显示悬浮窗，安卓 6.0 起都需要车主授权。 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- 有线连接要车机支持 USB 主机模式；不支持的车机仍可安装，只是用不了有线。 -->

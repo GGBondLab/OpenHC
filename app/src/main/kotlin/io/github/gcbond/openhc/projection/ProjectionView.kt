@@ -64,11 +64,15 @@ class ProjectionView @JvmOverloads constructor(
             if (value) hideSystemBars() else restoreSystemBars()
         }
 
+    /** 悬浮窗的局部尺寸不能写回下次连接用的整屏画布。挂到窗口之前设置。 */
+    internal var floating = false
     private val surfaceView = SurfaceView(context)
     private val touchMapper = TouchMapper(edgeSlopPx = EDGE_SLOP_DP * resources.displayMetrics.density)
     private var surface: Surface? = null
     private var surfaceListener: SurfaceListener? = null
     private var attachedDecoder: VideoDecoder? = null
+    internal val mirrorSurface: Surface? get() = if (floating) surface else null
+    private var contentWidth = 0
     private var videoWidth = 0
     private var videoHeight = 0
     private var barsHidden = false
@@ -109,12 +113,13 @@ class ProjectionView @JvmOverloads constructor(
     }
 
     /** 视频画面尺寸（解码器 onVideoSizeChanged 给的），决定显示比例和触摸换算；0 表示还不知道。任意线程。 */
-    fun setVideoSize(width: Int, height: Int) {
+    fun setVideoSize(width: Int, height: Int, visibleWidth: Int = width) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            post { setVideoSize(width, height) }
+            post { setVideoSize(width, height, visibleWidth) }
             return
         }
-        if (width == videoWidth && height == videoHeight) return
+        if (width == videoWidth && height == videoHeight && visibleWidth == contentWidth) return
+        contentWidth = visibleWidth
         videoWidth = width
         videoHeight = height
         requestLayout()
@@ -138,7 +143,7 @@ class ProjectionView @JvmOverloads constructor(
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         val viewport = viewportFor(measuredWidth, measuredHeight) ?: return
         surfaceView.measure(
-            MeasureSpec.makeMeasureSpec(viewport.width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(viewport.surfaceWidth, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(viewport.height, MeasureSpec.EXACTLY),
         )
     }
@@ -147,7 +152,9 @@ class ProjectionView @JvmOverloads constructor(
         super.onLayout(changed, left, top, right, bottom)
         // 显示画面的 Surface 摆在等比缩放后的矩形里，触摸按同一个矩形换算。
         val viewport = viewportFor(right - left, bottom - top)
-        if (viewport != null) surfaceView.layout(viewport.left, viewport.top, viewport.right, viewport.bottom)
+        if (viewport != null) surfaceView.layout(
+            viewport.surfaceLeft, viewport.top, viewport.surfaceLeft + viewport.surfaceWidth, viewport.bottom,
+        )
         deliver(touchMapper.setViewport(viewport))
     }
 
@@ -158,7 +165,7 @@ class ProjectionView @JvmOverloads constructor(
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
-        if (width <= 0 || height <= 0) return
+        if (floating || width <= 0 || height <= 0) return
         DisplayArea.onProjectionArea(context, width, height, fullScreen)
         val declaredWidth = DisplayArea.declaredWidth
         val declaredHeight = DisplayArea.declaredHeight
@@ -179,14 +186,14 @@ class ProjectionView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // 沉浸式布局开始前先置位：之后窗口的重新布局都按「投屏页在显示」处理，不再反推窗口大小。
-        DisplayArea.projectionVisible = true
+        if (!floating) DisplayArea.projectionVisible = true
         if (immersive) hideSystemBars()
     }
 
     override fun onDetachedFromWindow() {
         releaseTouches()
         restoreSystemBars()
-        DisplayArea.projectionVisible = false
+        if (!floating) DisplayArea.projectionVisible = false
         super.onDetachedFromWindow()
     }
 
@@ -216,7 +223,7 @@ class ProjectionView @JvmOverloads constructor(
 
     private fun viewportFor(width: Int, height: Int): VideoViewport? =
         if (width > 0 && height > 0 && videoWidth > 0 && videoHeight > 0) {
-            VideoViewport(width, height, videoWidth, videoHeight)
+            VideoViewport(width, height, videoWidth, videoHeight, contentWidth)
         } else {
             null
         }

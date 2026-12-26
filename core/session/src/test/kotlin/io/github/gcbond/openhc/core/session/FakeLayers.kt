@@ -4,21 +4,29 @@ import io.github.gcbond.openhc.core.auth.AuthFailure
 import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.auth.HiCarAuthAction
 import io.github.gcbond.openhc.core.auth.InMemoryTrustStore
+import io.github.gcbond.openhc.core.auth.PhoneMirror
 import io.github.gcbond.openhc.core.common.identity.AuthServiceIdentity
 import io.github.gcbond.openhc.core.common.identity.HostIdentity
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.common.identity.NearbyKeyMaterial
+import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.dmsdp.DmsdpAction
 import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
 import io.github.gcbond.openhc.core.dmsdp.DmsdpOutput
+import io.github.gcbond.openhc.core.dmsdp.IndependentArea
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.hisight.HiSightConfig
 import io.github.gcbond.openhc.core.hisight.HiSightChannel
 import io.github.gcbond.openhc.core.hisight.HiSightEndReason
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.hisight.HiSightOutput
 import java.util.TimeZone
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 /** 测试用的合成值：一眼能看出来是假的。 */
 internal object Synthetic {
@@ -45,6 +53,8 @@ internal object Synthetic {
         wallMillis: Long = 1_767_312_000_000L,
         audio: AudioSettings? = null,
         dayNight: String = "pending",
+        mirror: Boolean = false,
+        independentLayout: IndependentLayout = IndependentLayout.STANDARD,
     ) = ReceiverConfig(
         identity = IDENTITY,
         bluetoothAddress = BLUETOOTH,
@@ -53,6 +63,8 @@ internal object Synthetic {
         display = display,
         authEnvelopeVersion = ENVELOPE_VERSION,
         dayNight = dayNight,
+        mirror = mirror,
+        independentLayout = independentLayout,
         trustStore = InMemoryTrustStore(),
         controlBindHost = controlBindHost,
         controlLocalFilter = controlLocalFilter,
@@ -74,6 +86,46 @@ internal object Synthetic {
 internal fun String.bytes() = toByteArray(Charsets.UTF_8)
 internal fun ByteArray.text(offset: Int = 0, length: Int = size - offset) = String(this, offset, length, Charsets.UTF_8)
 
+/** 两条接入路径都跑全部组合，避免布局切换顺带改了画质，或只改了一层的显示区域。 */
+internal fun checkIndependentLayoutNegotiation(
+    connect: (IndependentLayout, DisplaySettings, PhoneMirror) -> FakeLayers,
+) {
+    for (layout in IndependentLayout.entries) {
+        val canvas = when (layout) {
+            IndependentLayout.LARGE -> 1200 to 640
+            IndependentLayout.STANDARD -> 1500 to 800
+            IndependentLayout.COMPACT -> 1920 to 1024
+        }
+        for (bitrate in listOf(null, 12_000_000, 15_000_000)) {
+            val source = DisplaySettings(
+                1280, 720, fps = 60, dpi = 240, density = 1.5, gop = 120, bitrate = bitrate,
+                independentArea = IndependentArea(1200, 640),
+            )
+            val layers = connect(layout, source, PhoneMirror(1000, 1800))
+            val case = "布局 $layout，码率 $bitrate"
+            val device = assertNotNull(layers.dmsdpConfig, case)
+            val mirror = assertNotNull(device.mirror, case)
+            val display = assertNotNull(device.display, case)
+            val stream = assertNotNull(layers.hisightConfig, case)
+            assertEquals(400 to 720, mirror.initialState.width to mirror.initialState.height, case)
+            assertEquals(canvas, mirror.canvasWidth to mirror.canvasHeight, case)
+            assertEquals(canvas, display.width to display.height, case)
+            assertEquals(canvas, display.videoWidth to display.videoHeight, case)
+            assertEquals(canvas, stream.screenWidth to stream.screenHeight, case)
+            assertEquals(canvas, stream.videoWidth to stream.videoHeight, case)
+            assertEquals(source.density, display.density, case)
+            assertEquals(source.dpi, display.dpi, case)
+            assertEquals(source.dpi, stream.dpi, case)
+            assertEquals(source.fps, display.fps, case)
+            assertEquals(source.fps, stream.fps, case)
+            assertEquals(source.gop, display.gop, case)
+            assertEquals(source.gop, stream.gop, case)
+            assertEquals(bitrate, display.bitrate, case)
+            assertEquals(bitrate, stream.bitrate, case)
+        }
+    }
+}
+
 /** 按调用顺序记下各层被调了什么，方便断言交接顺序。 */
 internal class FakeLayers : Layers {
     val calls = ArrayList<String>()
@@ -84,7 +136,9 @@ internal class FakeLayers : Layers {
 
     var dmsdpKey: ByteArray? = null
     var dmsdpPhoneIp: String? = null
+    var dmsdpConfig: DmsdpConfig? = null
     var hisightKey: ByteArray? = null
+    var hisightConfig: HiSightConfig? = null
 
     override fun nearby(): NearbyLayer {
         calls += "nearby.create"
@@ -96,17 +150,19 @@ internal class FakeLayers : Layers {
         return auth
     }
 
-    override fun dmsdp(sessionKey: ByteArray, phoneIp: String, phoneVersion: String?): DmsdpLayer {
-        calls += "dmsdp.create($phoneIp)"
+    override fun dmsdp(sessionKey: ByteArray, device: DmsdpConfig): DmsdpLayer {
+        calls += "dmsdp.create(${device.phoneIp})"
         // 与真实的层一样自己复制一份。
         dmsdpKey = sessionKey.copyOf()
-        dmsdpPhoneIp = phoneIp
+        dmsdpPhoneIp = device.phoneIp
+        dmsdpConfig = device
         return dmsdp
     }
 
-    override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink): HiSightLayer {
+    override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink, stream: HiSightConfig): HiSightLayer {
         calls += "hisight.create"
         hisightKey = sessionKey.copyOf()
+        hisightConfig = stream
         hisight.sink = sink
         return hisight
     }
@@ -144,6 +200,7 @@ internal class FakeNearby(private val calls: MutableList<String>) : NearbyLayer 
 
 /** 假的认证：命令 `hello` 回握手（首次配对、连接码 123456），`done` 认证成功（密钥 00..0f）；`-trusted` 结尾的是免码回连。 */
 internal class FakeAuth(private val calls: MutableList<String>) : AuthLayer {
+    var mirror: PhoneMirror? = null
     var onFeed: (String) -> List<HiCarAuthAction> = { text ->
         when (text) {
             "hello" -> listOf(
@@ -152,7 +209,7 @@ internal class FakeAuth(private val calls: MutableList<String>) : AuthLayer {
             )
             "done" -> listOf(
                 HiCarAuthAction.Send("done-reply".bytes()),
-                HiCarAuthAction.Succeeded(Synthetic.KEY.copyOf(), "peer", AuthMode.PIN_PAIRING),
+                HiCarAuthAction.Succeeded(Synthetic.KEY.copyOf(), "peer", AuthMode.PIN_PAIRING, mirror = mirror),
             )
             // 再次连接（免码）：握手不带连接码。
             "hello-trusted" -> listOf(
@@ -252,6 +309,9 @@ internal class FakeDmsdp(private val calls: MutableList<String>) : DmsdpLayer {
         return emptyList()
     }
 
+    override fun sendMirror(command: MirrorCommand) =
+        listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "mirror:$command".bytes()))
+
     override fun sendAudioFocus(change: CarAudioFocus): List<DmsdpOutput> {
         calls += "dmsdp.sendAudioFocus(${change.type})"
         return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "focus:${change.type}".bytes()))
@@ -279,6 +339,9 @@ internal class FakeHiSight(private val calls: MutableList<String>) : HiSightLaye
     private var videoConnected = false
     private var remoteConnected = false
     var ended = false
+    var onInput: (HiSightInput) -> List<HiSightOutput> = {
+        listOf(HiSightOutput.Send(HiSightChannel.REMOTE_CONTROL, "input".bytes()))
+    }
     var onFeedControl: (String) -> List<HiSightOutput> = { text ->
         when (text) {
             "setup" -> listOf(
@@ -336,9 +399,22 @@ internal class FakeHiSight(private val calls: MutableList<String>) : HiSightLaye
     private fun maybePlay() =
         if (videoConnected && remoteConnected) listOf(HiSightOutput.Send(HiSightChannel.CONTROL, "PLAY".bytes())) else emptyList()
 
+    override var hasPartialVideoFrame = false
     override fun feedVideo(data: ByteArray, offset: Int, length: Int) {
         calls += "hisight.feedVideo($length)"
-        if (!ended) sink.onAccessUnit(unit)
+        if (ended) return
+        hasPartialVideoFrame = when (data.text(offset, length)) {
+            "partial" -> true
+            "tail+frame" -> {
+                sink.onAccessUnit(unit)
+                sink.onAccessUnit(unit)
+                false
+            }
+            else -> {
+                sink.onAccessUnit(unit)
+                false
+            }
+        }
     }
 
     override fun onVideoClosed(): List<HiSightOutput> {
@@ -358,8 +434,11 @@ internal class FakeHiSight(private val calls: MutableList<String>) : HiSightLaye
 
     override fun sendInput(input: HiSightInput): List<HiSightOutput> {
         calls += "hisight.sendInput"
-        return listOf(HiSightOutput.Send(HiSightChannel.REMOTE_CONTROL, "input".bytes()))
+        return onInput(input)
     }
+
+    override fun releaseInputs() =
+        listOf(HiSightOutput.Send(HiSightChannel.REMOTE_CONTROL, "release".bytes()))
 
     override fun shutdown(): List<HiSightOutput> {
         calls += "hisight.shutdown"

@@ -46,6 +46,7 @@ class HiCarAuthSession(
     private var authenticator: AccessoryAuthenticator? = null
     private var handshake: PhoneHandshake? = null
     private var mode: AuthMode? = null
+    private var mirror: PhoneMirror? = null
 
     /** 本轮已经处理过认证库消息（`oper_type=3`）：之后再来设备握手就是协议错误。 */
     private var hiChainSeen = false
@@ -142,7 +143,10 @@ class HiCarAuthSession(
         authenticator = auth
         val authMode = if (hasPin) AuthMode.PIN_PAIRING else AuthMode.TRUSTED_RECONNECT
         mode = authMode
-        val info = CompactJson.writeStringMap(deviceInfo(phone))
+        // 同一认证连接可能重发握手，每次都要按这次声明的能力重新选择桌面。
+        mirror = if (config.mirror) PhoneMirror.negotiate(body) else null
+        val detail = deviceInfo(phone)
+        val info = CompactJson.writeStringMap(if (mirror == null) detail else detail + PhoneMirror.DESKTOP_INFO)
         val response = StringBuilder(envelopeHead(OPER_HANDSHAKE, info))
             .append(",\"usb_connection\":").append(config.usbConnection)
         // 无线时手机已经从二维码或用户输入拿到连接码，车机不下发。
@@ -174,7 +178,7 @@ class HiCarAuthSession(
                 is AccessoryAction.Progress -> Unit
                 is AccessoryAction.Succeeded -> {
                     isFinished = true
-                    actions += HiCarAuthAction.Succeeded(action.sessionKey, handshake!!.deviceId, mode!!, handshake!!.version)
+                    actions += HiCarAuthAction.Succeeded(action.sessionKey, handshake!!.deviceId, mode!!, handshake!!.version, mirror)
                 }
                 is AccessoryAction.Failed -> {
                     isFinished = true
@@ -238,6 +242,8 @@ class HiCarAuthConfig(
      * 应答里 `usb_connection` 为 false、不带 `pin_code`，手机的握手也必须声明 `usb_connection=false`。
      */
     val usbConnection: Boolean = true,
+    /** 优先请求手机镜像。手机未声明相应桌面能力和屏幕尺寸时沿用默认桌面。 */
+    val mirror: Boolean = false,
 ) {
     init {
         AccessoryAuthConfig.requireAuthId(selfAuthId, "selfAuthId")
@@ -288,6 +294,8 @@ sealed class HiCarAuthAction {
         val peerAuthId: String,
         val mode: AuthMode,
         val phoneVersion: String? = null,
+        /** 只在最后一次握手实际选择了手机镜像时有值。 */
+        val mirror: PhoneMirror? = null,
     ) : HiCarAuthAction() {
         override fun toString(): String = "Succeeded(mode=$mode, sessionKey=${sessionKey.size} 字节)"
     }

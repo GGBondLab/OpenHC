@@ -296,6 +296,28 @@ class ControlSessionTest {
         assertIs<DmsdpEvent.UnhandledControlMessage>(bad.single())
     }
 
+    @Test
+    fun unhandledEventsKeepDataButLogOnlyMetadata() {
+        val data = "short-private".toByteArray()
+        for (type in listOf(17, 546, 999)) {
+            val event = DmsdpEvent.UnhandledDeviceData(1, type, data)
+            assertContentEquals(data, event.data)
+            assertEquals("UnhandledDeviceData(module=1, type=$type, ${data.size} 字节)", event.toString())
+        }
+        val bytes = DmsdpEvent.UnrecognizedControlPayload(1, data.size, data)
+        assertContentEquals(data, bytes.head)
+        assertTrue(data.toHex() !in bytes.toString())
+        for (line in listOf("PRIVATE /private DMSDP/1.0", "DMSDP/1.0 403 private", "DMSDP/1.0 private")) {
+            val message = DmsdpMessage(line, listOf("X-Private" to "private"), data)
+            val event = DmsdpEvent.UnhandledControlMessage(message)
+            assertEquals(line, event.message.startLine)
+            assertTrue("private" !in message.toString().lowercase())
+            assertTrue("private" !in event.toString().lowercase())
+            assertTrue("1 个头部" in event.toString() && "${data.size} 字节" in event.toString())
+            if (message.statusCode == 403) assertTrue("403" in event.toString())
+        }
+    }
+
     /** 以后的数据会话请求（例如音频）：原样交出，头部顺序和正文都保留，不应答、不断开。 */
     @Test
     fun unknownEncryptedRequestsBecomeUnhandledEvents() {

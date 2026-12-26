@@ -3,8 +3,11 @@ package io.github.gcbond.openhc.core.dmsdp
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
+import io.github.gcbond.openhc.core.dmsdp.audio.MicEvent
+import io.github.gcbond.openhc.core.dmsdp.audio.MicParameters
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneAudioFocus
+import io.github.gcbond.openhc.core.dmsdp.audio.PhoneCallPhase
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneStateMessages
 import kotlinx.serialization.json.JsonPrimitive
 import java.security.SecureRandom
@@ -57,14 +60,18 @@ class DmsdpSession(
     private val devices = DeviceMessageHandler(config) { speaker?.declaredProfile() ?: "" }
     private val files = config.fileShare?.let { IncomingFileTransfer(config, it) }
     private val phoneData = config.phoneData?.let { PhoneDataChannel(config, it, sessionKey) }
+    private val mirror = config.mirror?.let {
+        MirrorSession(it) { type, data, out -> sendRecord(MODULE_MANAGEMENT, type, data, out) }
+    }
     private val speaker = config.speaker?.let {
         SpeakerSession(it, cipher, audioListener, ::sendSpeakerText) { nextCSeq++ }
     }
+    private val sharedMic = if (config.mic != null && config.virtualModem != null) SharedMic(micListener) else null
     private val mic = config.mic?.let {
-        MicSession(it, cipher, random, micListener, ::sendSpeakerText, { nextCSeq++ }, ::phoneClockUs)
+        MicSession(it, cipher, random, sharedMic?.voice ?: micListener, ::sendSpeakerText, { nextCSeq++ }, ::phoneClockUs)
     }
     private val virtualModem = config.virtualModem?.let {
-        VirtualModemSession(cipher, random, config.phoneIp, audioListener, micListener, ::sendSpeakerText) { nextCSeq++ }
+        VirtualModemSession(cipher, random, config.phoneIp, audioListener, sharedMic?.call ?: micListener, ::sendSpeakerText) { nextCSeq++ }
     }
 
     /** 最近一次时间同步请求里手机的单调时钟（微秒）和收到它的本机时间；麦克风时间戳用。 */
@@ -195,6 +202,7 @@ class DmsdpSession(
             DmsdpChannel.CONTROL -> {
                 val partial = controlDecoder.hasPartial
                 controlState = ControlState.CLOSED
+                stopCallUplink(out)
                 tcpKeepAlive = null
                 udpKeepAlive = null
                 if (partial) fatalOnError { throw MalformedMessageException("控制连接关闭时留下不完整的帧") }
@@ -258,7 +266,10 @@ class DmsdpSession(
         tcpKeepAlive?.let { keepAlive ->
             when (keepAlive.tick(nowMillis)) {
                 KeepAliveTick.SEND -> sendRequest(GET_PARAMETER, emptyList(), out)
-                KeepAliveTick.TIMEOUT -> out.event(DmsdpEvent.KeepAliveTimeout(KeepAliveMode.TCP))
+                KeepAliveTick.TIMEOUT -> {
+                    stopCallUplink(out)
+                    out.event(DmsdpEvent.KeepAliveTimeout(KeepAliveMode.TCP))
+                }
                 KeepAliveTick.NONE -> Unit
             }
         }
@@ -267,7 +278,10 @@ class DmsdpSession(
                 KeepAliveTick.SEND -> repeat(2) {
                     out.add(DmsdpAction.SendDatagram(UdpKeepAlive.seal(cipher, random, keepAlive.payload())))
                 }
-                KeepAliveTick.TIMEOUT -> out.event(DmsdpEvent.KeepAliveTimeout(KeepAliveMode.UDP))
+                KeepAliveTick.TIMEOUT -> {
+                    stopCallUplink(out)
+                    out.event(DmsdpEvent.KeepAliveTimeout(KeepAliveMode.UDP))
+                }
                 KeepAliveTick.NONE -> Unit
             }
         }
@@ -375,6 +389,19 @@ class DmsdpSession(
         check(controlState == ControlState.ENCRYPTED) { "控制连接还没有加密，不能发设备消息" }
         val out = Outputs()
         sendRecord(module, type, data, out)
+        return out.list
+    }
+
+    /** 镜像命令只能在当前会话的控制连接已加密、手机允许时发送。 */
+    fun sendMirror(command: MirrorCommand): List<DmsdpOutput> = withMirror { target, out ->
+        target.command(command, out)
+    }
+
+    private inline fun withMirror(action: (MirrorSession, Outputs) -> Unit): List<DmsdpOutput> {
+        val target = mirror ?: return emptyList()
+        if (failed || closed || !isEncrypted) return emptyList()
+        val out = Outputs()
+        action(target, out)
         return out.list
     }
 
@@ -640,10 +667,19 @@ class DmsdpSession(
                 }
             }
             // 通话 / 语音助手状态：正常走 module 1，module 4 上同样的 type 也认（放在焦点消息前面）。
-            speaker != null && PhoneStateMessages.accepts(record.module, record.type) ->
-                audioQuietly(out) { speaker.onPhoneState(record.module, record.type, record.data, out) }
+            PhoneStateMessages.accepts(record.module, record.type) &&
+                (speaker != null || (virtualModem != null && record.type == PhoneStateMessages.TYPE_CALL_STATE)) -> {
+                if (virtualModem != null && record.type == PhoneStateMessages.TYPE_CALL_STATE) {
+                    PhoneStateMessages.parse(record.type, record.data)?.let { PhoneCallPhase.of(it) }?.let { phase ->
+                        audioQuietly(out) { virtualModem.onCallPhase(phase, out) }
+                    }
+                }
+                audioQuietly(out) { speaker?.onPhoneState(record.module, record.type, record.data, out) }
+            }
             speaker != null && record.module == PhoneAudioFocus.MODULE_AUDIO ->
                 audioQuietly(out) { speaker.onFocusRecord(record.type, record.data, nowMillis, out) }
+            mirror != null && record.module == MODULE_MANAGEMENT && record.type == MirrorSession.WINDOW ->
+                mirror.receive(record.data, out)
             // 手机的虚拟调制解调器能力询问（type 523）：必须应答，否则手机把通话音频留在自己身上。
             // 应答走同一个 type 523，见 [VirtualModemMessages]。
             record.module == MODULE_MANAGEMENT && record.type == VirtualModemMessages.TYPE_CAPABILITY -> {
@@ -720,6 +756,42 @@ class DmsdpSession(
     // ---------------- 工具 ----------------
 
     private fun requireFiles(): IncomingFileTransfer = files ?: throw IllegalStateException("没有启用文件分享")
+
+    // 投屏可能还在继续，但控制已失联，不能再靠对端拆除通话麦克风。
+    private fun stopCallUplink(out: Outputs) {
+        sharedMic?.disconnected = true
+        virtualModem?.let { modem -> audioQuietly(out) { modem.controlLost(out) } }
+    }
+
+    /** 只有一个采集器，与 sendMicAudio 一样优先通话。两路会话的结束通知不能互相停掉对方。 */
+    private class SharedMic(private val sink: MicStreamListener) {
+        private var voiceParams: MicParameters? = null
+        private var inCall = false
+        var disconnected = false
+
+        val voice = object : MicStreamListener {
+            override fun onMicEvent(event: MicEvent) {
+                when (event) {
+                    is MicEvent.Started -> voiceParams = event.parameters
+                    is MicEvent.ParametersChanged -> if (voiceParams != null) voiceParams = event.parameters
+                    is MicEvent.Stopped -> voiceParams = null
+                    else -> return sink.onMicEvent(event)
+                }
+                if (!inCall) sink.onMicEvent(event)
+            }
+        }
+
+        val call = object : MicStreamListener {
+            override fun onMicEvent(event: MicEvent) {
+                if (event is MicEvent.Started) inCall = true
+                if (event is MicEvent.Stopped) inCall = false
+                sink.onMicEvent(event)
+                if (event is MicEvent.Stopped && !disconnected) {
+                    voiceParams?.let { sink.onMicEvent(MicEvent.Started(it)) }
+                }
+            }
+        }
+    }
 
     /** 音频部分出了意外（程序缺陷）只记一笔：声音的问题不能让设备会话作废。 */
     private inline fun audioQuietly(out: Outputs, block: () -> Unit) {

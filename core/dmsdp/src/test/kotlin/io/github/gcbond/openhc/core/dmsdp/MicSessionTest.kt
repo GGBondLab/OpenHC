@@ -190,7 +190,8 @@ class MicSessionTest {
         val received = recorder.only<MicEvent.SetupReceived>()
         assertEquals(50000, received.clientPort)
         assertEquals("RTP/AVP/UDP;unicast;client_port=50000--1", received.headers.toMap()["Transport"], "SETUP 的头部原样记下")
-        assertTrue("头部 CSeq: 8；ServiceID: mic1；" in received.toString(), received.toString())
+        assertTrue("6 个头部" in received.toString())
+        assertTrue("Transport" !in received.toString() && "50000" !in received.toString())
         val ready = session.micListenerReady(41000)
         assertEquals(
             listOf(
@@ -398,13 +399,31 @@ class MicSessionTest {
     }
 
     @Test
+    fun microphoneDiagnosticsDoNotEchoPeerText() {
+        val recorder = MicRecorder()
+        val session = session(recorder)
+        fun feed(bytes: ByteArray) = session.feed(DmsdpChannel.CONTROL, bytes, now)
+        feed(trigger("PRIVATE"))
+        feed(trigger("OPTIONS", simple = "PRIVATE"))
+        feed(trigger("OPTIONS", para = "Format=24;extra=PRIVATE"))
+        feed(trigger("OPTIONS", sessionId = "7654321", para = "SampleRate=16000;Format=16;ChannelNum=1;extra=PRIVATE"))
+        assertTrue("PRIVATE" in recorder.only<MicEvent.Requested>().parameters.parameters)
+        feed(phone.encryptedText("DMSDP/1.0 404 PRIVATE\r\nCSeq: 2\r\nX-Private: PRIVATE\r\n\r\n"))
+        feed(phone.encryptedText("PRIVATE /PRIVATE DMSDP/1.0\r\nServiceID: mic1\r\nX-Private: PRIVATE\r\n\r\n"))
+        session.close()
+        assertTrue(recorder.notes().any { "状态码 404" in it && "2 个头部" in it })
+        val log = recorder.events.joinToString()
+        assertTrue("PRIVATE" !in log && "7654321" !in log)
+    }
+
+    @Test
     fun phoneResponseToTheNegotiationIsConsumedAndListenerErrorsAreContained() {
         val recorder = MicRecorder()
         val session = session(recorder)
         session.feed(DmsdpChannel.CONTROL, trigger("OPTIONS"), now)
         val answer = session.feed(DmsdpChannel.CONTROL, phone.encryptedText("DMSDP/1.0 200 OK\r\nCSeq: 2\r\n\r\n"), now)
         assertTrue(answer.events().none { it is DmsdpEvent.UnhandledControlMessage }, "按 CSeq 认出是给麦克风的应答")
-        assertTrue(recorder.notes().any { "能力协商：DMSDP/1.0 200 OK；头部 CSeq: 2" in it }, "应答的头部记进诊断")
+        assertTrue(recorder.notes().any { "能力协商：状态码 200，1 个头部" in it })
         recorder.throwOnEvent = true
         val out = session.feed(DmsdpChannel.CONTROL, setup(), now)
         assertTrue(out.contains(DmsdpAction.OpenMicListener), "回调抛异常不影响流程")

@@ -1,5 +1,6 @@
 package io.github.gcbond.openhc.core.session
 
+import io.github.gcbond.openhc.core.dmsdp.MirrorConfig
 import io.github.gcbond.openhc.core.nearby.NearbySession
 
 /**
@@ -20,6 +21,8 @@ internal class ControlLink private constructor(
     sessionKey: ByteArray?,
     /** 无线时蓝牙认证里手机报的 HiCar 版本（有线时由编排器自己的认证得到，这里为 null）。 */
     val phoneVersion: String? = null,
+    /** 无线阶段沿用蓝牙握手选中的手机桌面。 */
+    val mirror: MirrorConfig? = null,
 ) {
     private var key: ByteArray? = sessionKey?.copyOf()
 
@@ -46,8 +49,12 @@ internal class ControlLink private constructor(
         }
 
         /** [sessionKey] 会被复制，调用方自己的那份由调用方清零。 */
-        fun wifi(localIp: String, sessionKey: ByteArray, phoneVersion: String? = null): ControlLink =
-            ControlLink(NearbySession.CHANNEL_WIFI, localIp, 0, null, sessionKey, phoneVersion)
+        fun wifi(
+            localIp: String,
+            sessionKey: ByteArray,
+            phoneVersion: String? = null,
+            mirror: MirrorConfig? = null,
+        ): ControlLink = ControlLink(NearbySession.CHANNEL_WIFI, localIp, 0, null, sessionKey, phoneVersion, mirror)
     }
 }
 

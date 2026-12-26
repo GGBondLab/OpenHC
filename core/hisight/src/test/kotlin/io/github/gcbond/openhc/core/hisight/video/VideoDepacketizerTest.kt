@@ -203,6 +203,22 @@ class VideoDepacketizerTest {
     }
 
     @Test
+    fun partialFrameIncludesSplitLengthHeaderPayloadAndPacketsWaitingForMarker() {
+        var frames = 0
+        val video = VideoDepacketizer(key) { frames++ }
+        val packets = frame(5, 1, 9000L)
+        assertEquals(false, video.hasPartialFrame)
+        for ((index, bytes) in packets.withIndex()) {
+            for (i in bytes.indices) {
+                video.feed(bytes, i, 1)
+                val complete = index == packets.lastIndex && i == bytes.lastIndex
+                assertEquals(!complete, video.hasPartialFrame)
+            }
+        }
+        assertEquals(1, frames)
+    }
+
+    @Test
     fun senderDroppingWholeFramesResumesAtTheNextFrame() {
         // 手机拥塞时把排队的普通帧整批丢掉、直接发关键帧：车机这边序号从 103 跳到 106。
         val (video, got) = run(frame(5, 100, 3000) + frame(5, 106, 9000) + frame(1, 109, 12000))

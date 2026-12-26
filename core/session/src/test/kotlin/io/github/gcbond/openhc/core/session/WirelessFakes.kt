@@ -2,6 +2,7 @@ package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.nearby.WifiMode
 import io.github.gcbond.openhc.core.auth.InMemoryTrustStore
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
 import io.github.gcbond.openhc.core.nearby.DataChannelRefusal
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.WifiCapability
@@ -48,13 +49,18 @@ internal object WirelessSynthetic {
         timeouts: WirelessTimeouts = WirelessTimeouts(),
         supportsUsb: Boolean = true,
         dayNight: String = "pending",
+        mirror: Boolean = false,
+        independentLayout: IndependentLayout = IndependentLayout.STANDARD,
+        display: DisplaySettings = DisplaySettings(1280, 720, 30, dpi = 160, density = 1.0),
     ) = WirelessReceiverConfig(
         identity = Synthetic.IDENTITY,
         bluetoothAddress = Synthetic.BLUETOOTH,
-        display = DisplaySettings(1280, 720, 30, dpi = 160, density = 1.0),
+        display = display,
         trustStore = InMemoryTrustStore(),
         supportsUsb = supportsUsb,
         dayNight = dayNight,
+        mirror = mirror,
+        independentLayout = independentLayout,
         timeZone = TimeZone.getTimeZone("UTC"),
         wallClock = { 1_767_312_000_000L },
         pin = PIN,

@@ -4,8 +4,8 @@
     <string name="settings_fps_summary">画面一跳一跳时换一档</string>
     <string name="settings_resolution_summary">画面卡时调低试试</string>
     <string name="settings_ui_scale_summary">手机的图标、文字显得太大时调小</string>
-    <string name="settings_clarity_summary">越高越清楚，手机越容易发烫</string>
-    <string name="settings_full_screen_summary">画面底部被车机的悬浮栏挡住时关掉</string>
+    <string name="settings_clarity_summary">提高码率可保留更多细节，也更耗电</string>
+    <string name="settings_full_screen_summary">开启后隐藏底部导航栏，关闭后保留</string>
     <string name="settings_media_keys_summary">用方向盘切歌、暂停手机音乐</string>
 
     <string name="settings_wireless_wired_only_summary">关掉无线，只能插线用</string>
@@ -32,5 +32,5 @@
     <string name="settings_audio_call_stream_summary">打电话听不到对方时改</string>
     <string name="settings_audio_call_quieter_summary">对方声音太大、发炸时调小</string>
 
-    <string name="settings_diag_export_summary">遇到问题时导出，反馈时附上</string>
+    <string name="settings_diag_export_summary">保存到本机，方便自行排查</string>
 </resources>

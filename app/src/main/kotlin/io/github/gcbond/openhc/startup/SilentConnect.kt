@@ -139,6 +139,8 @@ internal class ProjectionSurfacer(private val app: OpenHcApp) {
             wirelessStep = wireless.step,
             wirelessAttempt = wireless.attempt,
         ) { BootStart.silentEffective(app) } ?: return
+        // 画面由悬浮窗承接，后台回连时保留车主当前正在看的应用。
+        if ((if (surface.wireless) wireless.projection else wired).mirror != null) return
         val overlay = !BootStartPolicy.overlayRequired(Build.VERSION.SDK_INT) || BootStart.canDrawOverlays(app)
         Log.i(
             BootStart.TAG,

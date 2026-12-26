@@ -1,8 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 设置页：画面调试开关 -->
+    <!-- 设置页：投屏模式 -->
+    <string name="settings_group_projection">投屏模式</string>
+    <string name="settings_projection_title">连接后显示的内容</string>
+    <string name="settings_hicar_desktop">HiCar 桌面</string>
+    <string name="settings_hicar_desktop_text">在车机上使用导航、音乐和通话，手机可以单独使用。</string>
+    <string name="settings_phone_mirror">手机镜像</string>
+    <string name="settings_phone_mirror_text">在悬浮窗里查看和操作手机屏幕。</string>
+    <string name="settings_phone_mirror_hint">镜像需手机和车型支持。首次开启请允许悬浮窗。独立投屏后，手机可使用其他应用。</string>
+    <string name="mirror_guide_independent">仅部分应用支持独立投屏。在手机上打开应用，投屏图标亮起后即可切换。</string>
+    <string name="mirror_guide_size">放大 / 缩小</string>
+    <string name="mirror_guide_restore">轻点悬浮球恢复窗口</string>
+    <string name="mirror_guide_resize">小窗右下角可调大小</string>
+    <string name="settings_phone_mirror_missing">未获悬浮窗权限，镜像无法使用。点这里去授权并开启镜像。</string>
+    <string name="settings_independent_layout">独立投屏布局</string>
+    <string name="settings_independent_layout_summary">适用于所有独立投屏应用。紧凑布局显示更多内容，对性能要求更高。下次连接生效。</string>
+    <string name="settings_independent_layout_large">大字</string>
+    <string name="settings_independent_layout_standard">标准</string>
+    <string name="settings_independent_layout_compact">紧凑</string>
+    <string name="settings_expand_independent">独立投屏时自动放大</string>
+    <string name="settings_expand_independent_summary">关闭后，独立投屏使用上次保存的小窗大小。下次连接生效。</string>
+
+    <!-- 设置页：画面 -->
     <string name="settings_full_screen">全屏显示</string>
-    <string name="settings_full_screen_hint">开：画面铺满整屏。关：给车机底部的导航栏留出位置，画面不被挡住。下次连接生效。</string>
+    <string name="settings_full_screen_hint">HiCar 桌面、放大后的横屏镜像和独立投屏会隐藏顶部状态栏。开启后也隐藏底部导航栏，关闭时保留。竖屏镜像和小窗保留系统栏。下次连接生效。</string>
     <string name="settings_video_frame_pacing">按屏幕刷新节拍上屏（调试，默认开）</string>
     <string name="settings_video_frame_pacing_hint">开：同一次屏幕刷新最多放一帧新画面，挤在一起到的帧顺延到下一次刷新，画面更匀；每帧最多晚一个刷新周期（60Hz 屏约 17 毫秒）。关：解码出来立即上屏，延迟最低，但帧率接近刷新率时，常有帧被系统挤掉，看起来一跳一跳。对比时看日志 OpenHC-Video：每 5 秒两行，第一行的「解码」和「上屏」，第二行的「两帧同刷新」和「节拍多等」。下次连接生效。</string>
+    <string name="settings_mirror_resolution_hint">独立投屏按窗口可用区域和布局计算分辨率。调低可减轻解码负担，部分应用的文字也会变大。手机镜像的实际分辨率由手机决定。下次连接生效。</string>
+    <string name="settings_mirror_ui_scale_summary">部分独立投屏应用支持，手机桌面保持原样</string>
 </resources>

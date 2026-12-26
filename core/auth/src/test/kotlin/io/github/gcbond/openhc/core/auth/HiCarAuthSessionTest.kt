@@ -2,6 +2,7 @@ package io.github.gcbond.openhc.core.auth
 
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.common.toHex
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -60,7 +61,7 @@ class HiCarAuthSessionTest {
         val store = InMemoryTrustStore()
         var seen: PhoneHandshake? = null
         val s = session(store, Vectors.string(Vectors.scenario("pair"), "carSeed"), info = { seen = it; carInfo })
-        val first = s.feed(bytes(handshake(true, extra = ",\"deviceParams\":{\"supportDesktops\":[1,2,3]}")))
+        val first = s.feed(bytes(handshake(true, extra = ""","deviceParams":{"supportDesktops":[1,2,3],"deviceWidth":600,"deviceHeight":1200}""")))
         assertEquals(listOf(env["handshakeWithPin"]!!.jsonPrimitive.content), first.sentText())
         val answered = assertIs<HiCarAuthAction.HandshakeAnswered>(first.last())
         assertEquals(AuthMode.PIN_PAIRING, answered.mode)
@@ -82,9 +83,48 @@ class HiCarAuthSessionTest {
         val success = assertIs<HiCarAuthAction.Succeeded>(last)
         assertEquals(Vectors.string(Vectors.scenario("pair"), "sessionKey"), success.sessionKey.toHex())
         assertEquals(AuthMode.PIN_PAIRING, success.mode)
+        assertNull(success.mirror)
         assertEquals(Synthetic.PHONE_ID, success.peerAuthId)
         assertTrue(s.isFinished)
         assertEquals(emptyList(), s.feed(bytes(handshake(true))))
+    }
+
+    @Test
+    fun mirrorRequiresBothDesktopsAndUsableScreenDimensions() {
+        fun negotiate(fields: String) =
+            PhoneMirror.negotiate(Json.parseToJsonElement("{$fields}").jsonObject)?.let { it.width to it.height }
+        val screen = """"deviceWidth":"600","deviceHeight":1200"""
+        val caps = """"supportDesktops":[1,2,"3"]"""
+        assertEquals(600 to 1200, negotiate("$caps,$screen"))
+        assertEquals(600 to 1200, negotiate(""""deviceParams":{$caps},$screen"""))
+        for (unsupported in listOf("[1,3]", "[1,2]", "[]", "[23]", "null", "3", "true", "[2,3.1]")) {
+            assertNull(negotiate(""""supportDesktops":$unsupported,$screen"""), unsupported)
+        }
+        assertNull(negotiate(caps))
+        for (bad in listOf("0", "-1", "65536", "null", "true", "[]", "1234567890123")) {
+            assertNull(negotiate("""$caps,"deviceWidth":$bad,"deviceHeight":1200"""), bad)
+        }
+    }
+
+    @Test
+    fun mirrorReplyAndFinalSelectionAlwaysUseTheLastHandshake() {
+        val seed = Vectors.string(Vectors.scenario("pair"), "carSeed")
+        val store = InMemoryTrustStore()
+        val session = HiCarAuthSession(
+            HiCarAuthConfig(Synthetic.SERVICE, Synthetic.CAR_ID, "example", Synthetic.PIN, mirror = true),
+            AccessoryAuthenticatorFactory { config -> KotlinAccessoryAuthenticator.factory(store, SequenceRandom(seed)).create(config) },
+            SecureRandom(),
+        ) { carInfo }
+        val extra = ""","deviceParams":{"supportDesktops":[2,3],"deviceWidth":600,"deviceHeight":"1200"}"""
+        val reply = session.feed(bytes(handshake(true, extra = extra))).sentText().single()
+        val detail = Json.parseToJsonElement(reply).jsonObject.getValue("data").jsonPrimitive.content
+        val desktop = Json.parseToJsonElement(detail).jsonObject.getValue("DESKTOP_INFO_KEY").jsonPrimitive
+        assertTrue(desktop.isString)
+        assertEquals("""{"currentDesktop":3,"allDesktop":[3,2]}""", desktop.content)
+        val repeat = session.feed(bytes(handshake(true))).sentText().single()
+        assertFalse("DESKTOP_INFO_KEY" in repeat)
+        val result = Vectors.phoneMessages("pair").flatMap { session.feed(bytes(phoneEnvelope(3, it))) }
+        assertNull(assertIs<HiCarAuthAction.Succeeded>(result.last()).mirror)
     }
 
     @Test

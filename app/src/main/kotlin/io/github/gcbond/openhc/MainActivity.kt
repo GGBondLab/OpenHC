@@ -128,9 +128,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         CarHome.attach(this)
-        // 记下底部导航栏的实际高度（不管此刻显不显示），「全屏显示」关时按它让出画面、算声明尺寸。
+        io.github.gcbond.openhc.mirror.MirrorSystemBars.attach(window)
+        // 用主窗口量系统栏。悬浮窗只能拿到与自己相交的部分，移到状态栏下方后顶部插入量会变成零。
         window.decorView.post {
             val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView) ?: return@post
+            val top = insets.getInsetsIgnoringVisibility(
+                androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            ).top
+            io.github.gcbond.openhc.connection.DisplayArea.measuredStatusBarHeight = top
+            io.github.gcbond.openhc.connection.DisplayArea.measuredCutoutTop = insets.displayCutout?.safeInsetTop ?: 0
             val bar = insets.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
             if (bar > 0) io.github.gcbond.openhc.connection.DisplayArea.measuredNavigationBarHeight = bar
             recordWindowArea()
@@ -186,6 +193,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        io.github.gcbond.openhc.mirror.MirrorSystemBars.detach(window)
         CarHome.detach(this)
         super.onPause()
     }
@@ -378,6 +386,8 @@ private fun AppRoot(
     val wDecoder by wireless.decoder.collectAsState()
     val wTouchResets by wireless.touchResets.collectAsState()
     val wirelessProjecting = wState.phase == WirelessPhase.PROJECTING
+    val wirelessWindow = wState.projection.mirror != null
+    val wiredWindow = state.mirror != null
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     // 投屏页显示的是哪种连接的画面。
     var projectionWireless by rememberSaveable { mutableStateOf(false) }
@@ -385,6 +395,8 @@ private fun AppRoot(
     var autoShownAttempt by remember { mutableIntStateOf(0) }
     var autoShownWireless by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val host = context.applicationContext as OpenHcApp
+    val showingWindow = if (projectionWireless) wirelessWindow else wiredWindow
     // 进设置页时「下次连接才生效」各项的值；回首页时对比，正在进行的连接用不上的改动弹框提醒。
     var settingsOnEntry by remember { mutableStateOf<Map<PendingSetting, String>?>(null) }
     var reconnectReminder by remember { mutableStateOf<List<PendingSetting>>(emptyList()) }
@@ -405,12 +417,12 @@ private fun AppRoot(
             wirelessProjecting && autoShownWireless != wState.attempt -> {
                 autoShownWireless = wState.attempt
                 projectionWireless = true
-                screen = Screen.PROJECTION
+                screen = if (wirelessWindow) Screen.HOME else Screen.PROJECTION
             }
             state.phase == Phase.PROJECTING && autoShownAttempt != state.attempt -> {
                 autoShownAttempt = state.attempt
                 projectionWireless = false
-                screen = Screen.PROJECTION
+                screen = if (wiredWindow) Screen.HOME else Screen.PROJECTION
             }
             // 投屏结束回首页（首页两栏各自写着结束原因）。
             screen == Screen.PROJECTION && projectionWireless && !wirelessProjecting -> screen = Screen.HOME
@@ -450,7 +462,7 @@ private fun AppRoot(
                 onStart = wirelessStart::start,
                 onStop = wireless::stop,
                 onShowProjection = {
-                    if (wirelessProjecting) {
+                    if (wirelessWindow) host.restoreMirror(true) else if (wirelessProjecting) {
                         projectionWireless = true
                         screen = Screen.PROJECTION
                     }
@@ -461,7 +473,7 @@ private fun AppRoot(
                 onResetTrustStore = wireless::resetTrustStoreAndStart,
             ),
             onShowProjection = {
-                if (state.phase == Phase.PROJECTING) {
+                if (wiredWindow) host.restoreMirror(false) else if (state.phase == Phase.PROJECTING) {
                     projectionWireless = false
                     screen = Screen.PROJECTION
                 }
@@ -473,7 +485,10 @@ private fun AppRoot(
             val systemBluetooth = remember { DeviceInfo.systemBluetoothAddress() }
             SettingsScreen(settings, screenSpec, systemBluetooth, onBack = closeSettings)
         }
-        Screen.PROJECTION -> if (projectionWireless) {
+        // 恢复保存过的导航状态时，也不能把悬浮窗的解码器再绑到 Activity。
+        Screen.PROJECTION -> if (showingWindow) {
+            LaunchedEffect(Unit) { screen = Screen.HOME }
+        } else if (projectionWireless) {
             ProjectionScreen(wState.projection, wDecoder, wTouchResets, onInput = wireless::sendInput)
         } else {
             ProjectionScreen(state, decoder, touchResets, onInput = controller::sendInput)

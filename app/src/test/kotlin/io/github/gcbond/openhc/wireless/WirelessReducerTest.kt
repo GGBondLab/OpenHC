@@ -3,6 +3,7 @@ package io.github.gcbond.openhc.wireless
 import io.github.gcbond.openhc.connection.Phase
 import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.dmsdp.KeepAliveMode
+import io.github.gcbond.openhc.core.dmsdp.MirrorState
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SessionLayer
 import io.github.gcbond.openhc.core.session.VideoParameters
@@ -127,6 +128,60 @@ class WirelessReducerTest {
         state = run(WirelessSignal.VideoSize(1280, 704), WirelessSignal.DecoderProblem("合成问题"), from = state)
         assertEquals(704, state.projection.videoHeight)
         assertEquals("合成问题", state.projection.decoderProblem)
+    }
+
+    @Test
+    fun mirrorNegotiatedOnBluetoothSurvivesWifiHandoffAndSwitchesInProjection() {
+        val phone = MirrorState(independent = false, canSwitch = true, secure = false, width = 360, height = 720)
+        val paired = run(
+            *untilScan,
+            session(SessionEvent.Authenticated(AuthMode.PIN_PAIRING)),
+            session(SessionEvent.MirrorChanged(phone)),
+        )
+        assertEquals(WirelessStep.NEGOTIATING_WIFI, paired.step)
+        assertEquals(phone, paired.projection.mirror)
+        assertFalse(paired.projection.mirrorUnavailable)
+        val projecting = run(
+            session(SessionEvent.PhoneConnected("192.168.49.2")),
+            session(SessionEvent.ControlHandshakeCompleted(true)),
+            session(SessionEvent.VideoNegotiated(video)),
+            session(SessionEvent.PlayAccepted),
+            session(SessionEvent.VideoStarted(video)),
+            from = paired,
+        )
+        assertEquals(phone, projecting.projection.mirror)
+        assertEquals(WirelessPhase.PROJECTING, projecting.phase)
+        assertTrue(projecting.inputReady && projecting.projection.firstFrame)
+
+        val full = phone.copy(independent = true, width = 1280)
+        val switched = run(session(SessionEvent.MirrorChanged(full)), from = projecting)
+        assertEquals(projecting.projection.copy(mirror = full), switched.projection)
+        assertEquals(projecting, run(session(SessionEvent.MirrorChanged(phone)), from = switched))
+
+        val stopped = run(WirelessSignal.StopRequested, from = switched)
+        assertSame(stopped, run(session(SessionEvent.MirrorChanged(phone)), from = stopped))
+        val idle = run(WirelessSignal.AttemptFinished(WirelessEndCause.UserStop), from = stopped)
+        assertNull(idle.projection.mirror)
+        assertFalse(idle.projection.mirrorUnavailable)
+        assertSame(idle, run(session(SessionEvent.MirrorChanged(full)), from = idle))
+    }
+
+    @Test
+    fun unsupportedMirrorDoesNotBlockWirelessVideoOrLeakIntoTheNextAttempt() {
+        val fallback = run(
+            *untilJoin,
+            session(SessionEvent.MirrorChanged(null)),
+            session(SessionEvent.VideoNegotiated(video)),
+            session(SessionEvent.PlayAccepted),
+            session(SessionEvent.VideoStarted(video)),
+        )
+        assertEquals(WirelessPhase.PROJECTING, fallback.phase)
+        assertNull(fallback.projection.mirror)
+        assertTrue(fallback.projection.mirrorUnavailable)
+        assertTrue(fallback.inputReady && fallback.projection.firstFrame)
+        val next = run(WirelessSignal.AttemptStarted(2), from = fallback)
+        assertNull(next.projection.mirror)
+        assertFalse(next.projection.mirrorUnavailable)
     }
 
     @Test

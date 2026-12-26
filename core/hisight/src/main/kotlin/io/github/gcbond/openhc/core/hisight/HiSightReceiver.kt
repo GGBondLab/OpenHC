@@ -177,6 +177,9 @@ class HiSightReceiver(
         synchronized(videoLock) { video.feed(data, offset, length) }
     }
 
+    /** 上次 [feedVideo] 之后是否还留有未交付帧的部分数据。 */
+    val hasPartialVideoFrame: Boolean get() = synchronized(videoLock) { video.hasPartialFrame }
+
     /** 视频连接被对端关闭：检查没有残帧后正常结束会话（释放按下的输入、发 TEARDOWN）。 */
     fun onVideoClosed(): List<HiSightOutput> {
         if (ended) return emptyList()

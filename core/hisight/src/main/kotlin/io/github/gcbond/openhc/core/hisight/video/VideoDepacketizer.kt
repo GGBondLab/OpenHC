@@ -81,6 +81,9 @@ internal class VideoDepacketizer(sessionKey: ByteArray, private val sink: Access
     var packetsDiscarded = 0L
         private set
 
+    /** 当前包尚未收完，或已收完若干包但一帧还没结束。 */
+    val hasPartialFrame: Boolean get() = state != STATE_LENGTH || headFill != 0 || pesLength != 0
+
     fun feed(data: ByteArray, offset: Int, length: Int) {
         require(offset >= 0 && length >= 0 && offset + length <= data.size) { "范围非法" }
         if (failed) throw MalformedMessageException("视频流已经失败，不能继续使用")

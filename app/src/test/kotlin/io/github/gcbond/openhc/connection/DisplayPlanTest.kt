@@ -1,5 +1,6 @@
 package io.github.gcbond.openhc.connection
 
+import io.github.gcbond.openhc.core.dmsdp.IndependentArea
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,6 +10,24 @@ import kotlin.test.assertNull
 class DisplayPlanTest {
 
     private val screen = ScreenSpec(width = 1920, height = 1080, densityDpi = 240, autoFps = 55)
+
+    @Test
+    fun independentVideoUsesItsOwnBoundsThroughResolutionAndClarityChanges() {
+        val area = IndependentArea(1760, 768)
+        for (percent in DisplayPlan.RESOLUTION_CHOICES) {
+            val base = DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, resolutionPercent = percent)
+            assertNull(base.independentArea)
+            val plan = DisplayPlan.resolve(screen, ResolutionChoice.Auto, 0, resolutionPercent = percent, independentScreen = area)
+            for (clarity in VideoClarity.entries) {
+                val display = plan.withClarity(clarity)
+                assertEquals(base.width to base.height, display.width to display.height)
+                assertEquals(base.dpi, display.dpi)
+                assertEquals(clarity.bitrate, display.bitrate)
+                assertEquals(1760 * percent / 100, display.independentArea?.width)
+                assertEquals(768 * percent / 100, display.independentArea?.height)
+            }
+        }
+    }
 
     @Test
     fun autoUsesTheWholeScreenAndItsRefreshRate() {

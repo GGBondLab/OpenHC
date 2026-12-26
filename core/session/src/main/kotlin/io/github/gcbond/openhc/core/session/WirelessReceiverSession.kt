@@ -5,6 +5,8 @@ import io.github.gcbond.openhc.core.auth.HiCarAuthAction
 import io.github.gcbond.openhc.core.auth.PinCodes
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
+import io.github.gcbond.openhc.core.dmsdp.MirrorConfig
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
@@ -111,6 +113,7 @@ class WirelessReceiverSession internal constructor(
 
     /** 认证时手机报的 HiCar 版本，交给 WiFi 阶段的编排器。 */
     private var phoneVersion: String? = null
+    private var mirror: MirrorConfig? = null
 
     /** 认证给的 16 字节会话密钥：交给内嵌的有线编排器（它自己复制）后清零。 */
     private var sessionKey: ByteArray? = null
@@ -464,6 +467,13 @@ class WirelessReceiverSession internal constructor(
         return w.sendInput(input).map { WirelessOutput.Common(it) }
     }
 
+    /** 镜像窗口控制，规则同 [ReceiverSession.sendMirror]。 */
+    fun sendMirror(command: MirrorCommand): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendMirror(command).map { WirelessOutput.Common(it) }
+    }
+
     /** 把车机当前的深浅模式告诉手机，规则同 [ReceiverSession.sendDayNightMode]。 */
     fun sendDayNightMode(night: Boolean): List<WirelessOutput> {
         if (ended) return emptyList()
@@ -669,6 +679,10 @@ class WirelessReceiverSession internal constructor(
                     phoneVersion = a.phoneVersion
                     authDeadline = null
                     out.common(SessionEvent.Authenticated(a.mode))
+                    if (config.mirror) {
+                        mirror = config.display.mirrorConfig(a.mirror, config.independentLayout)
+                        out.common(SessionEvent.MirrorChanged(mirror?.initialState))
+                    }
                     // 认证通过才开热点。开热点会让单射频车机断开自己的 WiFi，等扫码、等回连、
                     // 没通过认证的连接都不该付这个代价；手机约 1 秒后才发协商请求，到时还没开好就等开好再回。
                     if (network == null) startNetwork(nowMillis, out)
@@ -785,7 +799,8 @@ class WirelessReceiverSession internal constructor(
         val net = checkNotNull(networkInfo)
         val key = checkNotNull(sessionKey) { "认证成功之前不该进 WiFi 阶段" }
         val phaseConfig = config.wifiPhaseConfig(net.localIp)
-        wired = ReceiverSession(phaseConfig, videoSink, layers.wifiPhase(phaseConfig), ControlLink.wifi(net.localIp, key, phoneVersion), ids)
+        val link = ControlLink.wifi(net.localIp, key, phoneVersion, mirror)
+        wired = ReceiverSession(phaseConfig, videoSink, layers.wifiPhase(phaseConfig), link, ids)
         // 内嵌的编排器已经拿到自己的副本。
         wipeKey()
         routeWired(nowMillis, out) { it.start(nowMillis) }

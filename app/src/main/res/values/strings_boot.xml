@@ -9,7 +9,7 @@
     <string name="settings_boot_wireless_blocked">没开「插线时不再弹窗」：开机后进入等插线；用无线连过的手机蓝牙连上车机时，改走无线自动连接。</string>
     <string name="settings_boot_overlay_granted">悬浮窗权限：已允许</string>
     <string name="settings_boot_overlay_missing">还差悬浮窗权限：没有它，开机和自动连接时打不开 OpenHC。点这里去开；找不到的话，在车机系统设置的「应用」里找到 OpenHC，打开「悬浮窗」或「显示在其他应用上层」。</string>
-    <string name="settings_boot_overlay_not_needed">这台车机是安卓 %1$s，不需要悬浮窗权限。</string>
+    <string name="settings_boot_overlay_not_needed">这台车机是安卓 %1$s，开机启动和自动连接不需要悬浮窗权限。</string>
     <string name="settings_boot_autostart_note">有的车机默认不让应用开机自启，要在系统的「自启动管理」或「后台启动」里允许 OpenHC；有的系统每次更新应用后要再允许一次。</string>
     <string name="settings_boot_open_app_settings">打开系统里 OpenHC 的设置页</string>
     <string name="settings_boot_autostart_title">系统自启动管理</string>

@@ -40,7 +40,7 @@ class DmsdpMessage(
 
     private val firstToken: String get() = startLine.substringBefore(' ')
 
-    override fun toString() = "DmsdpMessage($startLine, ${headers.size} 个头部, 正文 ${bodyBytes.size} 字节)"
+    override fun toString() = "DmsdpMessage(${headers.size} 个头部, 正文 ${bodyBytes.size} 字节)"
 
     internal companion object {
         const val VERSION = "DMSDP/1.0"

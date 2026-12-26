@@ -5,12 +5,15 @@ import io.github.gcbond.openhc.core.auth.HiCarAuthAction
 import io.github.gcbond.openhc.core.auth.HiCarAuthSession
 import io.github.gcbond.openhc.core.auth.KotlinAccessoryAuthenticator
 import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
+import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.dmsdp.DmsdpOutput
 import io.github.gcbond.openhc.core.dmsdp.DmsdpSession
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.hisight.HiSightConfig
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.hisight.HiSightOutput
 import io.github.gcbond.openhc.core.hisight.HiSightReceiver
@@ -32,12 +35,11 @@ internal interface Layers {
     /** 手机连上认证端口时创建。 */
     fun auth(): AuthLayer
 
-    /** 手机连上业务 20 时创建；[phoneIp] 是这条连接的对端地址。 */
-    /** [phoneVersion]：认证时手机报的 HiCar 版本（没有为 null），扬声器按手机记的传输方式时一起比对。 */
-    fun dmsdp(sessionKey: ByteArray, phoneIp: String, phoneVersion: String?): DmsdpLayer
+    /** 手机连上业务 20 时创建。配置包含连接的对端地址及认证时协商的版本、镜像参数。 */
+    fun dmsdp(sessionKey: ByteArray, device: DmsdpConfig): DmsdpLayer
 
     /** 手机通告投屏端口时创建；视频帧同步交给 [sink]。 */
-    fun hisight(sessionKey: ByteArray, sink: AccessUnitSink): HiSightLayer
+    fun hisight(sessionKey: ByteArray, sink: AccessUnitSink, stream: HiSightConfig): HiSightLayer
 }
 
 internal sealed class NearbyOutput {
@@ -117,6 +119,8 @@ internal interface DmsdpLayer {
     /** 把车机当前的深浅模式告诉手机。 */
     fun sendDayNightMode(night: Boolean): List<DmsdpOutput> = emptyList()
 
+    fun sendMirror(command: MirrorCommand): List<DmsdpOutput> = emptyList()
+
     /** 手机数据连接的本机端口绑好了。 */
     fun phoneDataBound(port: Int): List<DmsdpOutput> = emptyList()
 
@@ -130,11 +134,13 @@ internal interface HiSightLayer {
     fun onControlClosed(): List<HiSightOutput>
     fun onVideoConnected(): List<HiSightOutput>
     fun onRemoteControlConnected(): List<HiSightOutput>
+    val hasPartialVideoFrame: Boolean
     fun feedVideo(data: ByteArray, offset: Int, length: Int)
     fun onVideoClosed(): List<HiSightOutput>
     fun feedRemoteControl(data: ByteArray, offset: Int, length: Int)
     fun onRemoteControlClosed(): List<HiSightOutput>
     fun sendInput(input: HiSightInput): List<HiSightOutput>
+    fun releaseInputs(): List<HiSightOutput>
     fun shutdown(): List<HiSightOutput>
 }
 
@@ -158,8 +164,8 @@ internal class ProductionLayers(
         }
     }
 
-    override fun dmsdp(sessionKey: ByteArray, phoneIp: String, phoneVersion: String?): DmsdpLayer {
-        val session = DmsdpSession(config.dmsdpConfig(phoneIp, phoneVersion), sessionKey, config.random, audio, mic)
+    override fun dmsdp(sessionKey: ByteArray, device: DmsdpConfig): DmsdpLayer {
+        val session = DmsdpSession(device, sessionKey, config.random, audio, mic)
         return object : DmsdpLayer {
             override val nextTickAtMillis: Long? get() = session.nextTickAtMillis
             override fun feed(channel: DmsdpChannel, data: ByteArray, offset: Int, length: Int, nowMillis: Long) =
@@ -184,13 +190,14 @@ internal class ProductionLayers(
                 session.sendMicAudio(data, offset, length, nowMillis)
             override fun sendAudioFocus(change: CarAudioFocus) = session.sendAudioFocus(change)
             override fun sendDayNightMode(night: Boolean) = session.sendDayNightMode(night)
+            override fun sendMirror(command: MirrorCommand) = session.sendMirror(command)
             override fun phoneDataBound(port: Int) = session.phoneDataBound(port)
             override fun phoneDataFailed(reason: String) = session.phoneDataFailed(reason)
         }
     }
 
-    override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink): HiSightLayer {
-        val receiver = HiSightReceiver(sessionKey, config.hisightConfig(), config.random, sink, config.timeZone)
+    override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink, stream: HiSightConfig): HiSightLayer {
+        val receiver = HiSightReceiver(sessionKey, stream, config.random, sink, config.timeZone)
         return object : HiSightLayer {
             override fun start() = receiver.start()
             override fun feedControl(data: ByteArray, offset: Int, length: Int, wallClockMillis: Long) =
@@ -198,12 +205,14 @@ internal class ProductionLayers(
             override fun onControlClosed() = receiver.onControlClosed()
             override fun onVideoConnected() = receiver.onVideoConnected()
             override fun onRemoteControlConnected() = receiver.onRemoteControlConnected()
+            override val hasPartialVideoFrame: Boolean get() = receiver.hasPartialVideoFrame
             override fun feedVideo(data: ByteArray, offset: Int, length: Int) = receiver.feedVideo(data, offset, length)
             override fun onVideoClosed() = receiver.onVideoClosed()
             override fun feedRemoteControl(data: ByteArray, offset: Int, length: Int) =
                 receiver.feedRemoteControl(data, offset, length)
             override fun onRemoteControlClosed() = receiver.onRemoteControlClosed()
             override fun sendInput(input: HiSightInput) = receiver.sendInput(input)
+            override fun releaseInputs() = receiver.releaseInputs()
             override fun shutdown() = receiver.shutdown()
         }
     }

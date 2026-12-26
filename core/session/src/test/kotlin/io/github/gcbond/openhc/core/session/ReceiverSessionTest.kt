@@ -3,11 +3,14 @@ package io.github.gcbond.openhc.core.session
 import io.github.gcbond.openhc.core.auth.AuthFailure
 import io.github.gcbond.openhc.core.auth.HcError
 import io.github.gcbond.openhc.core.auth.HiCarAuthAction
+import io.github.gcbond.openhc.core.auth.PhoneMirror
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.dmsdp.DmsdpAction
 import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
 import io.github.gcbond.openhc.core.dmsdp.DmsdpEvent
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
 import io.github.gcbond.openhc.core.dmsdp.KeepAliveMode
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightChannel
@@ -18,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -159,6 +163,194 @@ class ReceiverSessionTest {
     }
 
     private fun List<String>.endReason(): String = single { it.startsWith("event Ended") }
+
+    @Test
+    fun mirrorFollowsAuthenticationWithoutChangingDeviceTypeAndSignalsOnlyOneFirstFrame() {
+        val config = Synthetic.config(mirror = true)
+        assertTrue(config.authConfig().mirror)
+        assertEquals(Synthetic.config().hisightConfig().deviceType, config.hisightConfig().deviceType)
+        val d = Driver(config)
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        val negotiated = d.layers.dmsdpConfig!!.mirror!!
+        assertEquals(600 to 1200, negotiated.phoneWidth to negotiated.phoneHeight)
+        assertEquals(1280 to 720, negotiated.width to negotiated.height)
+        assertTrue(d.session.sendMirror(MirrorCommand.FIRST_FRAME).isEmpty())
+        val first = d.data(SessionChannel.VIDEO, "frame")
+        assertTrue("write DMSDP_CONTROL mirror:FIRST_FRAME" in first)
+        assertTrue(d.data(SessionChannel.VIDEO, "frame").isEmpty())
+        assertEquals(listOf("write DMSDP_CONTROL mirror:ENTER"), d.record(d.session.sendMirror(MirrorCommand.ENTER)))
+        val next = negotiated.initialState.copy(canSwitch = true)
+        d.layers.dmsdp.onFeed = { _, _ -> listOf(DmsdpEvent.MirrorChanged(next)) }
+        val event = d.session.onData(d.idOf(SessionChannel.DMSDP_CONTROL), "x".bytes(), 0, 1, d.now).single()
+        assertSame(next, assertIs<SessionEvent.MirrorChanged>(event).state)
+        d.stop()
+        assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+    }
+
+    @Test
+    fun wiredIndependentLayoutsKeepConfiguredQualityAndMatchScreenAndVideo() {
+        checkIndependentLayoutNegotiation { layout, display, phone ->
+            val d = Driver(Synthetic.config(display = display, mirror = true, independentLayout = layout))
+            d.layers.auth.mirror = phone
+            d.toProjection()
+            d.layers
+        }
+    }
+
+    @Test
+    fun independentWindowFitsBothNegotiatedDisplayAndVideo() {
+        val config = Synthetic.config(mirror = true)
+        val d = Driver(config)
+        d.layers.auth.mirror = PhoneMirror(1000, 1800)
+        d.toPlaying()
+        val display = d.layers.dmsdpConfig!!.display!!
+        val stream = d.layers.hisightConfig!!
+        val expected = 1600 to 900
+        assertEquals(expected, display.width to display.height)
+        assertEquals(expected, display.videoWidth to display.videoHeight)
+        assertEquals(expected, stream.screenWidth to stream.screenHeight)
+        assertEquals(expected, stream.videoWidth to stream.videoHeight)
+        assertEquals(config.display.dpi, stream.dpi)
+        assertEquals(1280, config.hisightConfig().screenWidth)
+        assertEquals(720, config.dmsdpConfig(Synthetic.LOCAL_IP).display!!.height)
+    }
+
+    @Test
+    fun compactLayoutScalesBothNegotiatedCanvasesUpTo4k() {
+        for ((size, expected) in listOf((1280 to 720) to (2048 to 1152), (2560 to 1440) to (3840 to 2160))) {
+            val display = DisplaySettings(size.first, size.second, 30, dpi = 160, density = 1.0)
+            val d = Driver(Synthetic.config(display = display, mirror = true, independentLayout = IndependentLayout.COMPACT))
+            d.layers.auth.mirror = PhoneMirror(1000, 1800)
+            d.toPlaying()
+            val negotiated = d.layers.dmsdpConfig!!.display!!
+            val stream = d.layers.hisightConfig!!
+            assertEquals(expected, negotiated.width to negotiated.height)
+            assertEquals(expected, negotiated.videoWidth to negotiated.videoHeight)
+            assertEquals(expected, stream.screenWidth to stream.screenHeight)
+            assertEquals(expected, stream.videoWidth to stream.videoHeight)
+            assertEquals(display.dpi, stream.dpi)
+        }
+    }
+
+    @Test
+    fun compactLayoutKeepsOriginalCanvasWithoutNegotiatedMirror() {
+        for (requested in listOf(false, true)) {
+            val d = Driver(Synthetic.config(mirror = requested, independentLayout = IndependentLayout.COMPACT))
+            if (!requested) d.layers.auth.mirror = PhoneMirror(1000, 1800)
+            d.toPlaying()
+            assertNull(d.layers.dmsdpConfig!!.mirror)
+            val display = d.layers.dmsdpConfig!!.display!!
+            val stream = d.layers.hisightConfig!!
+            assertEquals(1280 to 720, display.width to display.height)
+            assertEquals(1280 to 720, stream.videoWidth to stream.videoHeight)
+        }
+    }
+
+    @Test
+    fun phoneMirrorDoesNotEnableKeyEventsWhenMediaKeysAreOff() {
+        val d = Driver(Synthetic.config(mirror = true))
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        assertFalse(d.layers.hisightConfig!!.mediaKeyInput)
+        assertFalse(d.layers.hisightConfig!!.keyInput)
+        assertEquals(listOf("write DMSDP_CONTROL mirror:RESTORE_SIZE"), d.record(d.session.sendMirror(MirrorCommand.RESTORE_SIZE)))
+
+        val fallback = Driver(Synthetic.config(mirror = true))
+        fallback.toPlaying()
+        assertFalse(fallback.layers.hisightConfig!!.mediaKeyInput)
+        assertTrue(fallback.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+    }
+
+    @Test
+    fun protectedFramesNeverReachTheDecoderOrItsReplayCache() {
+        val calls = mutableListOf<String>()
+        val d = Driver(Synthetic.config(mirror = true), object : AccessUnitSink {
+            override fun onAccessUnit(unit: AccessUnit) { calls += "video" }
+            override fun onVideoSuppressed() { calls += "clear" }
+        })
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        val state = d.layers.dmsdpConfig!!.mirror!!.initialState
+        d.layers.dmsdp.onFeed = { _, text -> listOf(DmsdpEvent.MirrorChanged(state.copy(secure = text == "hide"))) }
+        d.data(SessionChannel.VIDEO, "frame")
+        d.data(SessionChannel.DMSDP_CONTROL, "hide")
+        repeat(3) { d.data(SessionChannel.VIDEO, "frame") }
+        d.data(SessionChannel.DMSDP_CONTROL, "show")
+        assertEquals(listOf("video", "clear"), calls)
+        d.data(SessionChannel.VIDEO, "frame")
+        d.data(SessionChannel.DMSDP_CONTROL, "hide")
+        d.data(SessionChannel.VIDEO, "frame")
+        assertEquals(listOf("video", "clear", "video", "clear"), calls)
+        d.stop()
+    }
+
+    @Test
+    fun privacyFollowsAPartialFrameAcrossUnmaskWithoutDroppingTheFollowingFrame() {
+        val calls = mutableListOf<String>()
+        val d = Driver(Synthetic.config(mirror = true), object : AccessUnitSink {
+            override fun onAccessUnit(unit: AccessUnit) { calls += "video" }
+            override fun onVideoSuppressed() { calls += "clear" }
+        })
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        val state = d.layers.dmsdpConfig!!.mirror!!.initialState
+        d.layers.dmsdp.onFeed = { _, text -> listOf(DmsdpEvent.MirrorChanged(state.copy(secure = text == "hide"))) }
+        d.data(SessionChannel.DMSDP_CONTROL, "hide")
+        d.data(SessionChannel.VIDEO, "partial")
+        d.data(SessionChannel.DMSDP_CONTROL, "show")
+        d.data(SessionChannel.VIDEO, "tail+frame")
+        assertEquals(listOf("clear", "video"), calls)
+        d.data(SessionChannel.DMSDP_CONTROL, "hide")
+        d.data(SessionChannel.DMSDP_CONTROL, "show")
+        d.data(SessionChannel.VIDEO, "frame")
+        assertEquals(listOf("clear", "video", "video"), calls)
+    }
+
+    @Test
+    fun mirrorEndsWhenThePrivacyControlChannelCloses() {
+        val d = Driver(Synthetic.config(mirror = true))
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        assertTrue("隐私状态" in d.closed(SessionChannel.DMSDP_CONTROL).endReason())
+        assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+    }
+
+    @Test
+    fun mirrorPrivacyReleasesActiveInputsAndBlocksQueuedOnesUntilThePhoneClearsIt() {
+        val d = Driver(Synthetic.config(mirror = true))
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toPlaying()
+        val state = d.layers.dmsdpConfig!!.mirror!!.initialState
+        d.layers.dmsdp.onFeed = { _, text -> listOf(DmsdpEvent.MirrorChanged(state.copy(secure = text == "hide"))) }
+        val touch = HiSightInput.Touch(HiSightInput.Touch.Action.DOWN, listOf(HiSightInput.Point(0, 2, 3)), 360, 720)
+        val key = HiSightInput.Key(HiSightInput.Key.Action.DOWN, 4, 0L)
+        assertTrue(d.session.sendInput(touch).isNotEmpty())
+        assertTrue(d.session.sendInput(key).isNotEmpty())
+        assertTrue("write REMOTE_CONTROL release" in d.data(SessionChannel.DMSDP_CONTROL, "hide"))
+        assertFalse("write REMOTE_CONTROL release" in d.data(SessionChannel.DMSDP_CONTROL, "hide"))
+        assertTrue(d.session.sendInput(touch).isEmpty())
+        assertTrue(d.session.sendInput(key).isEmpty())
+        assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+        d.data(SessionChannel.DMSDP_CONTROL, "show")
+        assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isNotEmpty())
+        assertTrue(d.session.sendInput(touch).isNotEmpty())
+        assertTrue(d.session.sendInput(key).isNotEmpty())
+    }
+
+    @Test
+    fun unsupportedMirrorIsReportedAfterAuthenticationAndDoesNotEnableCommands() {
+        val d = Driver(Synthetic.config(mirror = true))
+        d.toAuthStarted()
+        val events = d.session.onData(d.idOf(SessionChannel.AUTH), "done".bytes(), 0, 4, d.now).filterIsInstance<SessionEvent>()
+        assertIs<SessionEvent.Authenticated>(events.first())
+        assertNull(assertIs<SessionEvent.MirrorChanged>(events.last()).state)
+        d.data(SessionChannel.CONTROL, "dmsdp?")
+        d.listening(SessionChannel.DMSDP_SESSION, 40002)
+        d.accepted(SessionChannel.DMSDP_SESSION)
+        assertNull(d.layers.dmsdpConfig!!.mirror)
+        assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+    }
 
     // ---------------- 完整顺序 ----------------
 

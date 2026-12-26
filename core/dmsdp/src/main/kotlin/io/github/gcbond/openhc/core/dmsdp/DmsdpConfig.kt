@@ -65,6 +65,8 @@ class DmsdpConfig(
     val platform: Int = 0,
     /** 认证时手机报的 HiCar 版本（没有为 null）：扬声器按手机记的传输方式时连版本一起比对，手机升级后重新试。 */
     val phoneVersion: String? = null,
+    /** 仅在协商选中手机桌面时设置。默认不处理镜像窗口消息。 */
+    val mirror: MirrorConfig? = null,
 ) {
     val bluetoothMac: String = bluetoothMac.uppercase()
 

@@ -3,6 +3,7 @@ package io.github.gcbond.openhc.connection
 import io.github.gcbond.openhc.core.auth.AuthFailure
 import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.dmsdp.KeepAliveMode
+import io.github.gcbond.openhc.core.dmsdp.MirrorState
 import io.github.gcbond.openhc.core.hisight.HiSightEndReason
 import io.github.gcbond.openhc.core.session.EndReason
 import io.github.gcbond.openhc.core.session.SessionChannel
@@ -119,6 +120,53 @@ class ConnectionReducerTest {
         state = run(session(SessionEvent.VideoStarted(video)), ConnectionSignal.VideoSize(1280, 720), from = state)
         assertTrue(state.firstFrame)
         assertEquals(1280 to 720, state.videoWidth to state.videoHeight)
+    }
+
+    @Test
+    fun switchingMirrorAndPrivacyDoesNotRestartVideoOrTouch() {
+        val phone = MirrorState(independent = false, canSwitch = true, secure = false, width = 360, height = 720)
+        val projecting = run(
+            *untilPhoneConnected,
+            session(SessionEvent.Authenticated(AuthMode.TRUSTED_RECONNECT)),
+            session(SessionEvent.MirrorChanged(phone)),
+            session(SessionEvent.VideoNegotiated(video)),
+            session(SessionEvent.PlayAccepted),
+            session(SessionEvent.VideoStarted(video)),
+        )
+        assertEquals(phone, projecting.mirror)
+        assertFalse(projecting.mirrorUnavailable)
+        assertTrue(projecting.firstFrame && projecting.inputReady)
+
+        val full = phone.copy(independent = true, width = 1280)
+        val switched = run(session(SessionEvent.MirrorChanged(full)), from = projecting)
+        assertEquals(projecting.copy(mirror = full), switched)
+        val hidden = run(session(SessionEvent.MirrorChanged(full.copy(secure = true))), from = switched)
+        assertTrue(hidden.mirror?.secure == true)
+        assertEquals(projecting, run(session(SessionEvent.MirrorChanged(phone)), from = hidden))
+
+        val stopped = run(ConnectionSignal.StopRequested, from = switched)
+        assertSame(stopped, run(session(SessionEvent.MirrorChanged(phone)), from = stopped))
+        val idle = run(ConnectionSignal.AttemptFinished(EndCause.UserStop, false, false), from = stopped)
+        assertNull(idle.mirror)
+        assertFalse(idle.mirrorUnavailable)
+    }
+
+    @Test
+    fun unsupportedMirrorKeepsOrdinaryProjectionAndClearsOnRetry() {
+        val fallback = run(
+            *untilPhoneConnected,
+            session(SessionEvent.MirrorChanged(null)),
+            session(SessionEvent.VideoNegotiated(video)),
+            session(SessionEvent.PlayAccepted),
+            session(SessionEvent.VideoStarted(video)),
+        )
+        assertNull(fallback.mirror)
+        assertTrue(fallback.mirrorUnavailable)
+        assertEquals(Phase.PROJECTING, fallback.phase)
+        assertTrue(fallback.firstFrame && fallback.inputReady)
+        val next = run(ConnectionSignal.AttemptStarted(2), from = fallback)
+        assertNull(next.mirror)
+        assertFalse(next.mirrorUnavailable)
     }
 
     @Test

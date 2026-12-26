@@ -37,9 +37,17 @@ class AudioFocusMessagesTest {
             assertNull(message.usage, "「$bad」")
             assertNotNull(message.problem, "「$bad」")
         }
-        // 原始字节进日志只露前 16 个。
-        val long = PhoneAudioFocus.parse(1, ByteArray(40) { 0x41 })
-        assertTrue(long.toString().contains("40 字节：" + "41".repeat(16) + "…"), long.toString())
+    }
+
+    @Test
+    fun focusLogsContainLengthsWithoutPreviewingPayloads() {
+        for (type in listOf(1, 5, 11, 57, 99)) {
+            for (size in listOf(3, 40)) {
+                val text = PhoneAudioFocus.parse(type, ByteArray(size) { 0x41 }).toString()
+                assertTrue("$size 字节" in text)
+                assertFalse("414141" in text || "AAA" in text)
+            }
+        }
     }
 
     @Test

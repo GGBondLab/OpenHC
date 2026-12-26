@@ -1,5 +1,6 @@
 package io.github.gcbond.openhc.core.session
 
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import java.util.ArrayDeque
@@ -84,6 +85,9 @@ class WirelessRunnerBridge(
 
     /** 把车机的音频焦点变化告诉手机，见 [WirelessReceiverSession.sendAudioFocus]；在协议线程上调用。 */
     fun sendAudioFocus(change: CarAudioFocus): List<SessionOutput> = route(session.sendAudioFocus(change))
+
+    /** 镜像窗口控制，见 [WirelessReceiverSession.sendMirror]。 */
+    fun sendMirror(command: MirrorCommand): List<SessionOutput> = route(session.sendMirror(command))
 
     /** 把车机当前的深浅模式告诉手机，见 [WirelessReceiverSession.sendDayNightMode]。 */
     fun sendDayNightMode(night: Boolean): List<SessionOutput> = route(session.sendDayNightMode(night))

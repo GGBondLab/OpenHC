@@ -269,12 +269,42 @@ class SpeakerSessionTest {
         val answered = audio.only<AudioEvent.SetupAnswered>()
         assertTrue(answered.accepted)
         assertEquals(50, answered.afterMillis)
-        assertTrue("Transport: RTP/AVP/TCP;unicast;server_port=50000" in answered.toString(), "头部原样进日志")
+        assertEquals("RTP/AVP/TCP;unicast;server_port=50000", answered.headers.toMap()["Transport"])
+        assertTrue("状态码 200，3 个头部" in answered.toString())
+        assertTrue("Transport" !in answered.toString() && "50000" !in answered.toString())
 
         // 同一个 CSeq 再来一次就不认了。
         assertIs<DmsdpEvent.UnhandledControlMessage>(
             session.feed(DmsdpChannel.CONTROL, phone.encryptedText("DMSDP/1.0 200 OK\r\nCSeq: 2\r\n\r\n"), 1_200).single(),
         )
+    }
+
+    @Test
+    fun speakerDiagnosticsKeepStatusButNotPeerTextEvenInTheFinalSummary() {
+        val audio = AudioRecorder()
+        val session = speakerSession(audio = audio)
+        fun feed(bytes: ByteArray) = session.feed(DmsdpChannel.CONTROL, bytes, 1_000)
+        feed(trigger("PRIVATE"))
+        feed(trigger("OPTIONS", simple = "PRIVATE"))
+        val headers = "CSeq: 5\r\nServiceID: speaker1\r\nServiceType: 3\r\nDataSessionID: 7654321\r\n"
+        feed(phone.encryptedText("SET_PARAMETER * DMSDP/1.0\r\n${headers}AudioParameter: PRIVATE\r\n\r\n"))
+        feed(phone.encryptedText(
+            "SET_PARAMETER * DMSDP/1.0\r\n${headers}Simple: 1\r\nParaAudio: SampleRate=48000;extra=PRIVATE\r\n" +
+                "msdp_trigger_method: OPTIONS\r\n\r\n",
+        ))
+        assertTrue("PRIVATE" in audio.only<AudioEvent.Requested>().stream.parameters)
+        session.audioListenersReady(40100, 1_050)
+        val line = "DMSDP/1.0 406 PRIVATE"
+        session.feed(DmsdpChannel.CONTROL, phone.encryptedText("$line\r\nCSeq: 2\r\nX-Private: PRIVATE\r\n\r\n"), 1_100)
+        val answered = audio.only<AudioEvent.SetupAnswered>()
+        assertEquals(line, answered.statusLine)
+        assertEquals("PRIVATE", answered.headers.toMap()["X-Private"])
+        session.close()
+        val ended = audio.only<AudioEvent.Ended>()
+        assertEquals(line, ended.summary.setupAnswer)
+        assertTrue("状态码 406" in answered.toString() && "状态码 406" in ended.toString())
+        val log = audio.events.joinToString()
+        assertTrue("PRIVATE" !in log && "7654321" !in log)
     }
 
     @Test

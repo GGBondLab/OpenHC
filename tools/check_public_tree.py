@@ -2,7 +2,7 @@
 """公开代码树检查：仓库里不许出现凭据（见 SECURITY.md）。
 
 连接参数 openhc-identity.json、安装包签名配置、证书、密钥库、私钥都不进仓库。
-只查 git 管着的文件，发现问题就逐条列出并以非 0 退出。CI 在构建前跑，本地提交前也可以跑。
+检查已跟踪文件和未被忽略的新文件，发现问题就逐条列出并以非 0 退出。CI 在构建前跑，本地提交前也可以跑。
 """
 import json
 import re
@@ -23,8 +23,8 @@ EXAMPLE = "docs/identity.example.json"
 ZERO_BASE64 = re.compile(r"^A+=*$")
 
 
-def tracked_files():
-    out = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+def public_files():
+    out = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=ROOT)
     return [p for p in out.decode("utf-8").split("\0") if p]
 
 
@@ -34,8 +34,12 @@ def problems(path):
         yield "这个文件不许进仓库"
     if Path(path).suffix.lower() in BLOCKED_SUFFIXES:
         yield "证书、密钥库、私钥或安装包不许进仓库"
+        return
     file = ROOT / path
-    if not file.is_file():
+    if file.is_symlink() or not file.is_file():
+        return
+    if Path(path).suffix.lower() in {".pcap", ".pcapng", ".log", ".hprof"}:
+        yield "原始抓包、日志和内存转储不许进仓库"
         return
     data = file.read_bytes()
     if PRIVATE_KEY_BLOCK.search(data):
@@ -51,7 +55,7 @@ def problems(path):
 
 
 def main():
-    found = [(path, why) for path in tracked_files() for why in problems(path)]
+    found = [(path, why) for path in public_files() for why in problems(path)]
     for path, why in found:
         print(f"{path}：{why}", file=sys.stderr)
     if found:

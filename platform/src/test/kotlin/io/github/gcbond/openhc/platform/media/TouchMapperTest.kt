@@ -314,6 +314,49 @@ class TouchMapperTest {
     }
 
     @Test
+    fun windowChangesKeepAllFourCornersOnTheOriginalCanvas() {
+        val m = mapper(viewport = null)
+        for ((w, h) in listOf(533 to 361, 1600 to 720, 120 to 961, 1367 to 90, 533 to 361)) {
+            val vp = VideoViewport(w, h, 2400, 1080)
+            assertTrue(m.setViewport(vp).isEmpty())
+            fun tap(x: Float, y: Float, expected: String) {
+                val p = P(0, x, y)
+                assertEquals(listOf("DOWN 0@$expected"), m.on(TouchMapper.Action.DOWN, 0, p), vp.toString())
+                assertEquals(listOf("UP 0@$expected"), m.on(TouchMapper.Action.UP, 0, p), vp.toString())
+            }
+            val left = vp.left.toFloat()
+            val top = vp.top.toFloat()
+            val right = vp.right - 0.01f
+            val bottom = vp.bottom - 0.01f
+            tap(left, top, "0,0")
+            tap(right, top, "2399,0")
+            tap(left, bottom, "0,1079")
+            tap(right, bottom, "2399,1079")
+            tap(left + vp.width / 2f, top + vp.height / 2f, "1200,540")
+        }
+    }
+
+    @Test
+    fun blackBarsOutsideEdgeSlopStayInactiveAfterWindowChanges() {
+        val m = mapper(viewport = null, edgeSlop = 24f)
+        fun ignored(x: Float, y: Float, center: P) {
+            assertTrue(m.on(TouchMapper.Action.DOWN, 0, P(0, x, y)).isEmpty())
+            assertTrue(m.on(TouchMapper.Action.MOVE, -1, center).isEmpty())
+            assertTrue(m.on(TouchMapper.Action.UP, 0, center).isEmpty())
+        }
+        assertTrue(m.setViewport(VideoViewport(533, 361, 2400, 1080)).isEmpty())
+        val compactCenter = P(0, 266.5f, 180f)
+        ignored(266.5f, 35f, compactCenter)
+        ignored(266.5f, 325f, compactCenter)
+        assertTrue(m.setViewport(VideoViewport(1367, 90, 2400, 1080)).isEmpty())
+        val wideCenter = P(0, 683f, 45f)
+        ignored(558f, 45f, wideCenter)
+        ignored(808f, 45f, wideCenter)
+        assertEquals(listOf("DOWN 0@1200,540"), m.on(TouchMapper.Action.DOWN, 0, wideCenter))
+        assertEquals(listOf("UP 0@1200,540"), m.on(TouchMapper.Action.UP, 0, wideCenter))
+    }
+
+    @Test
     fun pressInBlackBarIsIgnoredAndEdgeSlopClamps() {
         // 1080×1080 的画面在 1920×1080 的视图里，左右各 420 像素黑边。
         val bars = VideoViewport(1920, 1080, 1080, 1080)

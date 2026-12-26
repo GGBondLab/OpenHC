@@ -5,7 +5,9 @@ import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.auth.HiCarAuthAction
 import io.github.gcbond.openhc.core.common.hexToBytes
 import io.github.gcbond.openhc.core.common.toHex
+import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.hisight.HiSightConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -102,8 +104,8 @@ class RealLayersFlowTest {
 
         override fun nearby(): NearbyLayer = fake.nearby()
         override fun auth(): AuthLayer = fake.auth()
-        override fun dmsdp(sessionKey: ByteArray, phoneIp: String, phoneVersion: String?) = real.dmsdp(sessionKey, phoneIp, phoneVersion)
-        override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink) = real.hisight(sessionKey, sink)
+        override fun dmsdp(sessionKey: ByteArray, device: DmsdpConfig) = real.dmsdp(sessionKey, device)
+        override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink, stream: HiSightConfig) = real.hisight(sessionKey, sink, stream)
     }
 
     private fun vectorConfig(): ReceiverConfig {

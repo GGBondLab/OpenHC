@@ -6,6 +6,7 @@ import io.github.gcbond.openhc.core.auth.TrustStore
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.PairingQrCode
 import java.security.SecureRandom
@@ -56,6 +57,10 @@ class WirelessReceiverConfig(
     val mic: MicSettings? = null,
     /** WiFi 阶段是否订阅手机数据，规则与有线的 [ReceiverConfig.phoneData] 相同；null（默认）不订阅。 */
     val phoneData: DmsdpConfig.PhoneData? = null,
+    /** 请求手机镜像。实际是否选中见 [SessionEvent.MirrorChanged]。 */
+    val mirror: Boolean = false,
+    /** 只在手机接受镜像后用于协商独立投屏的画布。 */
+    val independentLayout: IndependentLayout = IndependentLayout.STANDARD,
 ) {
     /** 本机 deviceId（64 位大写十六进制），与有线同一算法。 */
     val deviceId: String
@@ -99,10 +104,12 @@ class WirelessReceiverConfig(
         audio = audio,
         mic = mic,
         phoneData = phoneData,
+        mirror = mirror,
+        independentLayout = independentLayout,
     )
 
     internal fun authConfig(pinCode: String): HiCarAuthConfig =
-        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pinCode, usbConnection = false)
+        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pinCode, usbConnection = false, mirror = mirror)
 
     /** 认证应答里回给手机的车机信息：连接能力（只无线 1，无线和 USB 都支持 3）、车型编号、品牌、当前昼夜。 */
     internal fun authDeviceInfo(): Map<String, String> = linkedMapOf(

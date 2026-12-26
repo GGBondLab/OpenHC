@@ -2,6 +2,8 @@ package io.github.gcbond.openhc.connection
 
 import android.annotation.SuppressLint
 import android.content.Context
+import io.github.gcbond.openhc.core.dmsdp.IndependentArea
+import io.github.gcbond.openhc.mirror.mirrorVideoArea
 import io.github.gcbond.openhc.settings.AppSettings
 
 /**
@@ -23,6 +25,13 @@ internal object DisplayArea {
     @Volatile
     var activeFullScreen: Boolean = true
 
+    /** 旧系统的悬浮窗从屏幕顶部开始布局，单独记下顶栏需要避开的高度。 */
+    @Volatile
+    var measuredStatusBarHeight: Int? = null
+
+    @Volatile
+    var measuredCutoutTop: Int = 0
+
     /** 实测的底部导航栏高度（像素，不管它此刻显不显示）；0 表示还没测到。由界面拿到窗口插入量时记下。 */
     @Volatile
     var measuredNavigationBarHeight: Int = 0
@@ -40,6 +49,14 @@ internal object DisplayArea {
      */
     @Volatile
     var projectionVisible: Boolean = false
+
+    /** 有线和无线取相同的悬浮窗内容区。手机不支持镜像而回到普通桌面时仍用原画布。 */
+    fun forConnection(context: Context, settings: AppSettings, fullScreen: Boolean, mirror: Boolean) =
+        DisplayPlan.resolve(
+            screenFor(context, fullScreen), ResolutionChoice.Auto, settings.fps,
+            settings.uiScalePercent, settings.resolutionPercent,
+            independentScreen = if (mirror) mirrorVideoArea(context, fullScreen).let { IndependentArea(it.width, it.height) } else null,
+        )
 
     /** 声明用的屏幕参数：优先用实测的投屏区域或 Activity 窗口，见 [DisplayPlan.usableScreen]。 */
     fun screenFor(context: Context, fullScreen: Boolean): ScreenSpec {
@@ -88,11 +105,15 @@ internal object DisplayArea {
         settings.projectionArea = ProjectionArea(width, height, fullScreen, screen.width, screen.height, window).encode()
     }
 
-    /** 底部导航栏高度：优先用实测值，没有就用系统资源里的默认高度，再没有就是 0。 */
+    /** 连接服务可能先于首页启动，尚未量到系统栏时使用系统默认值。 */
+    fun statusBarHeight(context: Context): Int =
+        measuredStatusBarHeight ?: systemBarHeight(context, "status_bar_height")
+
+    fun navigationBarHeight(context: Context): Int =
+        measuredNavigationBarHeight.takeIf { it > 0 } ?: systemBarHeight(context, "navigation_bar_height")
     @SuppressLint("DiscouragedApi", "InternalInsetResource")
-    fun navigationBarHeight(context: Context): Int {
-        measuredNavigationBarHeight.takeIf { it > 0 }?.let { return it }
-        val id = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+    private fun systemBarHeight(context: Context, name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
         return if (id != 0) context.resources.getDimensionPixelSize(id) else 0
     }
 }

@@ -1,6 +1,5 @@
 package io.github.gcbond.openhc.core.dmsdp
 
-import io.github.gcbond.openhc.core.common.toHex
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioBus
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioCodec
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioDepacketizer
@@ -99,6 +98,7 @@ internal class SpeakerSession(
         var port = 0
         var setupAtMillis = -1L
         var answer: String? = null
+        var statusCode: Int? = null
 
         /** 手机用 200 应答 SETUP 的时刻；没有应答或没接受时为 -1。 */
         var acceptedAtMillis = -1L
@@ -132,7 +132,7 @@ internal class SpeakerSession(
                 block()
             } catch (e: RuntimeException) {
                 broken = true
-                note(stream.info, "拆包出错（${e.javaClass.simpleName}：${e.message}），之后只交原始字节")
+                note(stream.info, "拆包出错（${e.javaClass.simpleName}），之后只交原始字节")
             }
         }
 
@@ -349,9 +349,7 @@ internal class SpeakerSession(
         packet.route = route
         if (controlAudio.groups == 1L) emit(AudioEvent.FirstPacket(info, packet.payloadType, length))
         if (controlAudio.groups <= CONTROL_GROUPS_NOTED) {
-            // 组头长度各版本不同：前几组记下用了多长的组头和组开头的字节，出问题时对照（只有长度、时间戳和 PCM，没有标识）。
-            val head = data.copyOf(minOf(offset + length, CONTROL_GROUP_HEAD_SHOWN)).toHex()
-            note(info, "控制连接声音第 ${controlAudio.groups} 组：组头 $offset 字节、PCM $length 字节，开头 $head")
+            note(info, "控制连接声音第 ${controlAudio.groups} 组：组头 $offset 字节、PCM $length 字节")
         }
         check?.onPacket(AudioCodec.PCM, true)?.let { verdict(it) }
         guard("onAudioPacket") { listener.onAudioPacket(packet) }
@@ -368,7 +366,7 @@ internal class SpeakerSession(
 
     private fun onRequest(message: DmsdpMessage, nowMillis: Long) {
         if (message.method != SET_PARAMETER) {
-            unhandled(message, "扬声器服务的 ${message.method} 请求没有实现，没有应答")
+            unhandled(message, "扬声器服务收到未实现的请求，没有应答")
             return
         }
         val trigger = triggerMethod(message)
@@ -376,7 +374,7 @@ internal class SpeakerSession(
             trigger.equals(TRIGGER_OPTIONS, ignoreCase = true) -> onOptions(message, nowMillis)
             // CLOSE：老鸿蒙拆掉数据会话之后紧跟着发（2026-11 实机每 3 秒一轮），和 TEARDOWN 一样回 200、关掉对得上的会话。
             trigger.equals(TRIGGER_TEARDOWN, ignoreCase = true) || trigger.equals(TRIGGER_CLOSE, ignoreCase = true) -> onTeardown(message, nowMillis)
-            trigger != null -> unhandled(message, "手机触发了没实现的数据会话操作「${trigger.take(32)}」，没有应答")
+            trigger != null -> unhandled(message, "手机触发了没实现的数据会话操作，没有应答")
             message.header(AUDIO_PARAMETER) != null -> onAudioParameter(message)
             else -> unhandled(message, "扬声器服务的 SET_PARAMETER 没有触发字段，没有应答")
         }
@@ -387,7 +385,7 @@ internal class SpeakerSession(
         val sessionId = validSessionId(message) ?: return
         val simple = message.header(SIMPLE)
         if (simple != "1") {
-            note(null, "手机要求非 simple 流程（Simple=${simple?.take(8)}），没有实现，没有应答")
+            note(null, "手机要求非 simple 流程，没有实现，没有应答")
             return
         }
         reply(sessionId, cseq)
@@ -414,7 +412,7 @@ internal class SpeakerSession(
         if (active != null && active.info.dataSessionId == sessionId) {
             end(active, AudioEndReason.PEER_TEARDOWN, nowMillis)
         } else {
-            note(null, "手机拆除的数据会话 $sessionId 不是当前的，已回 200")
+            note(null, "手机拆除的数据会话不是当前的，已回 200")
         }
     }
 
@@ -424,7 +422,7 @@ internal class SpeakerSession(
         val sessionId = message.header(DATA_SESSION_ID)?.takeIf { SESSION_ID.matches(it) }
             ?: current?.info?.dataSessionId ?: "0"
         reply(sessionId, cseq)
-        note(current?.info, "手机发来音频参数「${message.header(AUDIO_PARAMETER)?.take(120)}」，已回 200")
+        note(current?.info, "手机发来音频参数，已回 200")
     }
 
     private fun onSetupAnswer(message: DmsdpMessage, nowMillis: Long) {
@@ -432,11 +430,12 @@ internal class SpeakerSession(
         val stream = setups.remove(cseq) ?: return
         val after = if (stream.setupAtMillis >= 0) nowMillis - stream.setupAtMillis else -1
         stream.answer = message.startLine
-        if (message.statusCode == STATUS_CODE_OK) stream.acceptedAtMillis = nowMillis
-        emit(AudioEvent.SetupAnswered(stream.info, message.startLine, message.statusCode, message.headers, after))
+        stream.statusCode = message.statusCode
+        if (stream.statusCode == STATUS_CODE_OK) stream.acceptedAtMillis = nowMillis
+        emit(AudioEvent.SetupAnswered(stream.info, message.startLine, stream.statusCode, message.headers, after))
         when {
             stream !== current -> note(stream.info, "这个应答属于已经结束的数据会话，忽略")
-            message.statusCode == STATUS_CODE_OK ->
+            stream.statusCode == STATUS_CODE_OK ->
                 out?.event(DmsdpEvent.AudioSessionEstablished(stream.info.dataSessionId))
             else -> note(stream.info, "手机没有接受 SETUP")
         }
@@ -535,6 +534,7 @@ internal class SpeakerSession(
             dataSessionId = stream.info.dataSessionId,
             setupPort = stream.port,
             setupAnswer = stream.answer,
+            setupStatusCode = stream.statusCode,
             dataConnected = data != null,
             dataBytes = data?.bytes ?: 0,
             framing = data?.conclusion ?: "手机没有连数据端口",
@@ -594,7 +594,7 @@ internal class SpeakerSession(
         } catch (e: Exception) {
             listenerFailures++
             if (listenerFailures <= MAX_LISTENER_FAILURE_NOTES) {
-                out?.event(DmsdpEvent.AudioNote("音频回调 $what 抛出异常：${e.javaClass.simpleName}：${e.message}"))
+                out?.event(DmsdpEvent.AudioNote("音频回调 $what 抛出异常：${e.javaClass.simpleName}"))
             }
         }
     }
@@ -638,7 +638,6 @@ internal class SpeakerSession(
         /** 同一次连接里「应答了却不连」出现这么多次，就改用 UDP。 */
         const val ACCEPTED_NO_CONNECT_SESSIONS = 2
 
-        private const val CONTROL_GROUP_HEAD_SHOWN = 32
         private const val MAX_VERSION_CHARS = 32
 
         /** 数据会话消息里扬声器的服务类型（服务声明里是 4，这里是 3）。 */

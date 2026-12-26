@@ -13,11 +13,30 @@ internal object DecoderCatalog {
     class Candidate(
         val name: String,
         val hardware: Boolean,
-        /** 解码器声明支持这个尺寸。不支持的也会排在最后试一下：有的解码器报的能力偏保守。 */
-        val sizeSupported: Boolean,
+        val size: Size,
         /** 支持安卓标准的低延迟模式（安卓 11 起）。 */
         val lowLatency: Boolean,
     )
+
+    enum class Size { SUPPORTED, PORTRAIT_TRIAL, UNSUPPORTED }
+
+    // 部分硬解只按横向尺寸声明能力，实际可直接接收同等大小的竖屏码流。只调整尝试顺序，绝不对调视频宽高。
+    internal fun size(width: Int, height: Int, hardware: Boolean, supports: (Int, Int) -> Boolean): Size = when {
+        supports(width, height) -> Size.SUPPORTED
+        hardware && height > width && supports(height, width) -> Size.PORTRAIT_TRIAL
+        else -> Size.UNSUPPORTED
+    }
+
+    private fun priority(candidate: Candidate) = when {
+        candidate.size == Size.SUPPORTED && candidate.hardware -> 0
+        candidate.size == Size.PORTRAIT_TRIAL -> 1
+        candidate.size == Size.SUPPORTED -> 2
+        candidate.hardware -> 3
+        else -> 4
+    }
+
+    internal val order = compareBy<Candidate> { priority(it) }
+        .thenByDescending { VendorLowLatency.isDedicated(it.name) }
 
     private class Entry(val info: MediaCodecInfo, val capabilities: MediaCodecInfo.CodecCapabilities)
 
@@ -43,31 +62,25 @@ internal object DecoderCatalog {
         }
     }
 
-    /**
-     * 能解 [width]×[height] 的解码器在前，硬件解码器在前，厂商专用的低延迟解码器（[VendorLowLatency.isDedicated]）在前；
-     * 同一档里保持系统清单的顺序（一般是厂商推荐的顺序）。
-     * 清单查不到任何 H.264 解码器时返回空列表，调用方再按类型让系统挑。
-     */
+    /** 原生支持的硬解优先，其次尝试同尺寸横屏可用的硬解，再选软解。同档优先专用低延迟解码器。 */
     fun candidates(width: Int, height: Int): List<Candidate> = decoders
         .map { entry ->
-            val sizeSupported = try {
-                entry.capabilities.videoCapabilities?.isSizeSupported(width, height) ?: false
+            val hardware = isHardware(entry.info)
+            val size = try {
+                val video = entry.capabilities.videoCapabilities
+                size(width, height, hardware) { w, h -> video?.isSizeSupported(w, h) == true }
             } catch (e: RuntimeException) {
-                false
+                Size.UNSUPPORTED
             }
             Candidate(
                 name = entry.info.name,
-                hardware = isHardware(entry.info),
-                sizeSupported = sizeSupported,
+                hardware = hardware,
+                size = size,
                 lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                     entry.capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency),
             )
         }
-        .sortedWith(
-            compareByDescending<Candidate> { it.sizeSupported }
-                .thenByDescending { it.hardware }
-                .thenByDescending { VendorLowLatency.isDedicated(it.name) },
-        )
+        .sortedWith(order)
 
     /** 安卓 10 起系统直接标明是否纯软件实现；更早只能按名字判断（系统自带的软件解码器有固定前缀）。 */
     private fun isHardware(info: MediaCodecInfo): Boolean {

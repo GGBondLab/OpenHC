@@ -1,6 +1,7 @@
 package io.github.gcbond.openhc.connection
 
 import io.github.gcbond.openhc.core.auth.AuthMode
+import io.github.gcbond.openhc.core.dmsdp.MirrorState
 import io.github.gcbond.openhc.core.session.EndReason
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.VideoParameters
@@ -195,6 +196,9 @@ data class ConnectionUiState(
     val attempt: Int = 0,
     /** 用户要求保持连接：从开始到停止（含等拔线重插）都是 true。 */
     val active: Boolean = false,
+    /** 只有协商成功才把解码器交给悬浮窗。 */
+    val mirror: MirrorState? = null,
+    val mirrorUnavailable: Boolean = false,
 ) {
     /** 不输出连接码。 */
     override fun toString(): String =
@@ -296,6 +300,7 @@ object ConnectionReducer {
                 firstFrame = true,
                 video = event.video?.let(VideoInfo::of) ?: state.video,
             )
+            is SessionEvent.MirrorChanged -> state.copy(mirror = event.state, mirrorUnavailable = event.state == null)
             is SessionEvent.Diagnostic, is SessionEvent.PhoneData -> state
             // 回车机桌面由界面层处理（CarHome），连接状态不变。
             SessionEvent.ProjectionPaused -> state

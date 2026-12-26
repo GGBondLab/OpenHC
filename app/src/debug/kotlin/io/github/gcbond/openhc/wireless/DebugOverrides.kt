@@ -56,8 +56,8 @@ internal object DebugOverrides {
         }
     }
 
-    /** 调试构建里主界面收到的每个按键都记进日志，看方向盘各键的键码。 */
-    const val logAllKeys: Boolean = true
+    /** 调试方向盘时才显式开启。普通键盘输入也会经过主窗口，默认不记录。 */
+    val logAllKeys: Boolean = property("debug.openhc.log_keys") == "1"
 
     private fun property(key: String): String = try {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, key) as? String ?: ""

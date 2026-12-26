@@ -4,6 +4,8 @@ import android.app.Application
 import io.github.gcbond.openhc.connection.ConnectionController
 import io.github.gcbond.openhc.connection.Phase
 import io.github.gcbond.openhc.diagnostics.LogRecorder
+import io.github.gcbond.openhc.mirror.MirrorHost
+import kotlinx.coroutines.flow.map
 import io.github.gcbond.openhc.startup.BootStart
 import io.github.gcbond.openhc.startup.ProjectionSurfacer
 import io.github.gcbond.openhc.wireless.LePairingNames
@@ -18,6 +20,13 @@ class OpenHcApp : Application() {
     /** 有线投屏的总调度，进程内唯一。 */
     val connection: ConnectionController by lazy { ConnectionController(this) }
 
+    private lateinit var wiredMirror: MirrorHost
+    private var wirelessMirror: MirrorHost? = null
+
+    internal fun restoreMirror(wireless: Boolean) {
+        if (wireless) wirelessMirror?.restore() else wiredMirror.restore()
+    }
+
     private val wirelessLazy = lazy {
         WirelessController(
             this,
@@ -30,6 +39,10 @@ class OpenHcApp : Application() {
             resumeWiredWaiting = { connection.start() },
             phoneOnCable = { BootStart.phonePlugged(this) },
         ).also { controller ->
+            wirelessMirror = MirrorHost(
+                this, controller.state.map { it.projection }, controller.decoder, controller.touchResets,
+                controller::sendInput, controller::sendMirror, controller::stop,
+            )
             controller.addHostListener { surfacer.onStateChanged() }
         }
     }
@@ -58,6 +71,10 @@ class OpenHcApp : Application() {
         LogRecorder.start(this)
         registerActivityLifecycleCallbacks(uiVisibility)
         // 有线开始时无线让出等回连，有线结束后无线再回到等待。
+        wiredMirror = MirrorHost(
+            this, connection.state, connection.decoder, connection.touchResets,
+            connection::sendInput, connection::sendMirror, connection::stop,
+        )
         connection.addHostListener {
             wireless.onWiredChanged()
             surfacer.onStateChanged()

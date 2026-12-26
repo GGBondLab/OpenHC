@@ -94,4 +94,7 @@ class VideoGap internal constructor(
 /** 接收视频访问单元。在调用 [HiSightReceiver.feedVideo] 的线程上同步回调。 */
 fun interface AccessUnitSink {
     fun onAccessUnit(unit: AccessUnit)
+
+    /** 镜像因隐私保护开始丢帧，下一帧不再与之前的画面连续。带重放缓存的接收端应立即清空旧画面。 */
+    fun onVideoSuppressed() {}
 }

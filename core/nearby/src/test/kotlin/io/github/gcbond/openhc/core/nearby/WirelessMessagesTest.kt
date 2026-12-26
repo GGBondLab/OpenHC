@@ -85,6 +85,7 @@ class WirelessMessagesTest {
         assertEquals(true, cap.supports5g)
         assertEquals(2437, cap.connectedFrequencyMhz)
         assertEquals(setOf(20), cap.otherFields.keys)
+        assertTrue(cap.otherFields.getValue(20).toString() !in cap.toString())
         assertNull(cap.unparsedFrom)
     }
 
@@ -98,7 +99,8 @@ class WirelessMessagesTest {
         assertEquals(4, cap.unparsedFrom)
         assertContentEquals(bytes, cap.incompleteRaw)
         assertTrue(cap.canUse(2437))
-        assertTrue("第 4 字节起解不了，原文 ${bytes.toHex()}" in cap.toString())
+        assertTrue("第 4 字节起解不了" in cap.toString())
+        assertTrue(bytes.toHex() !in cap.toString())
     }
 
     @Test

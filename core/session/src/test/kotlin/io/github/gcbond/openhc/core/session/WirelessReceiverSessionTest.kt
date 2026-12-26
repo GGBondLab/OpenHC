@@ -1,5 +1,8 @@
 package io.github.gcbond.openhc.core.session
 
+import io.github.gcbond.openhc.core.auth.PhoneMirror
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.NearbySession
@@ -16,9 +19,11 @@ import kotlin.test.assertTrue
 /** 用假的层和假的平台结果驱动无线编排器：交接顺序、各步的拒绝与超时、结束时的关闭顺序。 */
 class WirelessReceiverSessionTest {
 
-    private class Driver(timeouts: WirelessTimeouts = WirelessTimeouts()) {
+    private class Driver(
+        timeouts: WirelessTimeouts = WirelessTimeouts(),
+        val config: WirelessReceiverConfig = WirelessSynthetic.config(timeouts),
+    ) {
         val layers = FakeWirelessLayers()
-        val config = WirelessSynthetic.config(timeouts)
         val session = WirelessReceiverSession(config, AccessUnitSink { }, layers)
         var now = 1_000L
         val rfcomm = HashMap<WirelessChannel, WirelessAction.ListenRfcomm>()
@@ -186,6 +191,52 @@ class WirelessReceiverSessionTest {
 
     private val controlUuid = NearbySession.BLUETOOTH_SERVICE_UUID.toString()
     private val subchannelUuid = NearbySession.DEFAULT_SUBCHANNEL_UUID.toString()
+
+    @Test
+    fun wirelessIndependentLayoutsKeepConfiguredQualityAndMatchScreenAndVideo() {
+        checkIndependentLayoutNegotiation { layout, display, phone ->
+            val d = Driver(config = WirelessSynthetic.config(mirror = true, independentLayout = layout, display = display))
+            d.layers.auth.mirror = phone
+            d.toWifiConnected()
+            d.data(SessionChannel.CONTROL, "dmsdp?")
+            d.listening(SessionChannel.DMSDP_SESSION, 40200)
+            d.accepted(SessionChannel.DMSDP_SESSION)
+            d.data(SessionChannel.DMSDP_SESSION, "nego")
+            d.listening(SessionChannel.DMSDP_CONTROL, 40201)
+            d.accepted(SessionChannel.DMSDP_CONTROL)
+            d.data(SessionChannel.DMSDP_CONTROL, "crypto")
+            d.data(SessionChannel.DMSDP_CONTROL, "display")
+            d.layers.wifi
+        }
+    }
+
+    @Test
+    fun mirrorSelectionIsReportedOnceOnBluetoothThenUsedByWifiAndTheRunner() {
+        val d = Driver(config = WirelessSynthetic.config(mirror = true, independentLayout = IndependentLayout.COMPACT))
+        assertTrue(d.config.authConfig(WirelessSynthetic.PIN).mirror)
+        d.layers.auth.mirror = PhoneMirror(600, 1200)
+        d.toWifiConnected()
+        val events = d.outputs.filterIsInstance<WirelessOutput.Common>().map { it.output }
+        val initial = events.filterIsInstance<SessionEvent.MirrorChanged>().single()
+        assertIs<SessionEvent.Authenticated>(events[events.indexOf(initial) - 1])
+        assertEquals(360 to 720, initial.state?.let { it.width to it.height })
+        assertTrue(d.layers.wifiConfig!!.mirror)
+        assertEquals(IndependentLayout.COMPACT, d.layers.wifiConfig!!.independentLayout)
+        d.data(SessionChannel.CONTROL, "dmsdp?")
+        d.listening(SessionChannel.DMSDP_SESSION, 40200)
+        d.accepted(SessionChannel.DMSDP_SESSION)
+        val mirror = d.layers.wifi.dmsdpConfig!!.mirror!!
+        assertEquals(600 to 1200, mirror.phoneWidth to mirror.phoneHeight)
+        assertEquals(2048 to 1152, mirror.canvasWidth to mirror.canvasHeight)
+        d.data(SessionChannel.DMSDP_SESSION, "nego")
+        d.listening(SessionChannel.DMSDP_CONTROL, 40201)
+        d.accepted(SessionChannel.DMSDP_CONTROL)
+        d.data(SessionChannel.DMSDP_CONTROL, "crypto")
+        val bridge = WirelessRunnerBridge(d.session) {}
+        val write = assertIs<SessionAction.Write>(bridge.sendMirror(MirrorCommand.ENTER).single())
+        assertEquals(d.idOf(SessionChannel.DMSDP_CONTROL), write.id)
+        assertEquals("mirror:ENTER", write.bytes.text())
+    }
 
     @Test
     fun handoffOrder() {

@@ -41,6 +41,24 @@ class WirelessHandshakeTest {
     }
 
     @Test
+    fun wirelessMirrorSelectionSurvivesAuthentication() {
+        val seed = Vectors.string(Vectors.scenario("pair"), "carSeed")
+        val session = HiCarAuthSession(
+            HiCarAuthConfig(Synthetic.SERVICE, Synthetic.CAR_ID, "example", Synthetic.PIN, usbConnection = false, mirror = true),
+            KotlinAccessoryAuthenticator.factory(InMemoryTrustStore(), SequenceRandom(seed)),
+            SecureRandom(),
+        ) { carInfo }
+        val body = """{"deviceId":"${Synthetic.PHONE_ID}","has_pin":true,"usb_connection":false,
+            "supportDesktops":[1,2,3],"deviceWidth":600,"deviceHeight":1200}"""
+        val reply = session.feed(bytes(phoneEnvelope(1, body))).sentText().single()
+        assertTrue("DESKTOP_INFO_KEY" in reply)
+        assertFalse("pin_code" in reply)
+        val result = Vectors.phoneMessages("pair").flatMap { session.feed(bytes(phoneEnvelope(3, it))) }
+        val mirror = assertIs<HiCarAuthAction.Succeeded>(result.last()).mirror
+        assertEquals(600 to 1200, mirror?.let { it.width to it.height })
+    }
+
+    @Test
     fun pinPairingAnswersWithoutPinCodeAndDerivesSameKey() {
         val s = wirelessSession(InMemoryTrustStore(), Vectors.string(Vectors.scenario("pair"), "carSeed"))
         val first = s.feed(bytes(handshake(hasPin = true, usb = false)))

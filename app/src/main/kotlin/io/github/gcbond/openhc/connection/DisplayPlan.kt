@@ -1,5 +1,6 @@
 package io.github.gcbond.openhc.connection
 
+import io.github.gcbond.openhc.core.dmsdp.IndependentArea
 import io.github.gcbond.openhc.core.session.DisplaySettings
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -171,6 +172,7 @@ object DisplayPlan {
         fpsSetting: Int,
         uiScalePercent: Int = DEFAULT_UI_SCALE,
         resolutionPercent: Int = DEFAULT_RESOLUTION,
+        independentScreen: IndependentArea? = null,
     ): DisplaySettings {
         require(screen.width > 0 && screen.height > 0 && screen.densityDpi > 0 && screen.autoFps > 0) { "屏幕参数非法: $screen" }
         require(uiScalePercent in 1..100) { "界面大小只能是 1～100%: $uiScalePercent" }
@@ -192,6 +194,9 @@ object DisplayPlan {
             dpi = dpi,
             density = dpi / BASE_DPI,
             gop = keyFrameInterval(fps),
+            independentArea = independentScreen?.let {
+                IndependentArea(even(scaled(it.width, resolutionPercent)), even(scaled(it.height, resolutionPercent)))
+            },
         )
     }
 

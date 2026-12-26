@@ -5,13 +5,34 @@ import androidx.core.content.edit
 import io.github.gcbond.openhc.connection.BluetoothAddressPolicy
 import io.github.gcbond.openhc.connection.BluetoothSource
 import io.github.gcbond.openhc.connection.DisplayPlan
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.startup.BootStart
 import java.security.SecureRandom
 
 /**
  * 应用设置（SharedPreferences）。连接相关的几项在下一次连接开始时读。任意线程可读写。
  */
 class AppSettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    internal var phoneMirror: Boolean
+        get() = prefs.getBoolean(KEY_PHONE_MIRROR, false)
+        set(value) = prefs.edit { putBoolean(KEY_PHONE_MIRROR, value) }
+
+    /** 连接时重查权限。即使系统允许后台打开界面，显示镜像小窗也始终需要悬浮窗权限。 */
+    val phoneMirrorEnabled: Boolean
+        get() = phoneMirror && BootStart.canDrawOverlays(app)
+
+    /** 下次打开镜像窗口时读取。 */
+    var expandIndependent: Boolean
+        get() = prefs.getBoolean(KEY_EXPAND_INDEPENDENT, true)
+        set(value) = prefs.edit { putBoolean(KEY_EXPAND_INDEPENDENT, value) }
+
+    /** 下次连接时读取，只影响独立投屏的应用。 */
+    var independentLayout: IndependentLayout
+        get() = independentLayoutFromName(prefs.getString(KEY_INDEPENDENT_LAYOUT, null))
+        set(value) = prefs.edit { putString(KEY_INDEPENDENT_LAYOUT, value.name) }
 
     var shareMedia: Boolean
         get() = prefs.getBoolean("phone_media", false)
@@ -116,9 +137,15 @@ class AppSettings(context: Context) {
         const val KEY_USB_ATTACH_ACCEPTED = "usb_attach_accepted"
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
+        const val KEY_PHONE_MIRROR = "phone_mirror"
+        const val KEY_EXPAND_INDEPENDENT = "expand_independent"
+        const val KEY_INDEPENDENT_LAYOUT = "independent_layout"
         const val KEY_DARK_THEME = "dark_theme"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PROJECTION_AREA = "projection_area"
         const val KEY_WINDOW_AREA = "window_area"
     }
 }
+
+internal fun independentLayoutFromName(name: String?): IndependentLayout =
+    IndependentLayout.entries.firstOrNull { it.name == name } ?: IndependentLayout.STANDARD

@@ -3,7 +3,6 @@ package io.github.gcbond.openhc.core.nearby
 import io.github.gcbond.openhc.core.common.ByteReader
 import io.github.gcbond.openhc.core.common.ByteWriter
 import io.github.gcbond.openhc.core.common.MalformedMessageException
-import io.github.gcbond.openhc.core.common.toHex
 
 /**
  * 手机在数据通道协商请求（资源层命令 1）里报的 WiFi 能力。能力串是一串 `EA(tag) EA(值)`，没有长度字段：
@@ -23,7 +22,7 @@ import io.github.gcbond.openhc.core.common.toHex
  *
  * 值都按 tag 5 那种写法读（7 位一组、末字节最高位为 1，最多 9 字节）：它包含 EA，现有手机报的值读出来不变，
  * 但别的 tag 的值超过 4 字节时也读得了，后面的字段不会错位。从某个字节起还是解不了时（格式不认识），
- * 只用前面解出来的字段，[unparsedFrom] 记下从哪里停的，[incompleteRaw] 留着整串原文写诊断日志。
+ * 只用前面解出来的字段，[unparsedFrom] 记下从哪里停的，[incompleteRaw] 仅供调用方检查，不写入日志。
  */
 class WifiCapability(
     val canBeGroupOwner: Boolean? = null,
@@ -45,7 +44,7 @@ class WifiCapability(
 
     private val raw = incompleteRaw?.copyOf()
 
-    /** 没解完整时的整串能力原文（写诊断日志用：能力串里只有能力和频率，没有地址）；解完整时为 null。 */
+    /** 没解完整时的整串能力原文。未知字段含义不确定，日志只记录字段数量及解析停止的位置。 */
     val incompleteRaw: ByteArray? get() = raw?.copyOf()
 
     /** 位图里已知含义的 5 GHz 信道；没有 tag 5 时为 null。 */
@@ -66,9 +65,9 @@ class WifiCapability(
 
     override fun toString(): String {
         val head = "WifiCapability(组主=$canBeGroupOwner, 组成员=$canBeGroupClient, 2.4G=$supports2g, 5G=$supports5g, " +
-            "5G 信道=${channels5g}, 双频=$dualBand, 当前频率=$connectedFrequencyMhz, 其他 tag=$otherFields"
+            "5G 信道=${channels5g}, 双频=$dualBand, 当前频率=$connectedFrequencyMhz, 其他字段数=${otherFields.size}"
         val at = unparsedFrom ?: return "$head)"
-        return "$head，第 $at 字节起解不了，原文 ${raw?.toHex()})"
+        return "$head，第 $at 字节起解不了)"
     }
 }
 

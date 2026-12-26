@@ -1,7 +1,5 @@
 package io.github.gcbond.openhc.core.dmsdp.audio
 
-import io.github.gcbond.openhc.core.common.toHex
-
 /**
  * 车机在 SETUP 里提议的传输方式。手机按 `Fillp` 和 `TCP` 两个头部选：
  * `Fillp: 1` → FillP；`Fillp: 0` 且带 `TCP: 1` → TCP；`Fillp: 0` 且没有 `TCP` 头 → UDP。
@@ -41,7 +39,7 @@ class AudioStreamInfo(
     /** 车机要求的编码（扬声器能力和 SETUP）。手机实际发的以载荷判断为准，见 [AudioPacket.codec]。 */
     val codec: AudioCodec,
     val transport: AudioTransport,
-    /** `ParaAudio` 原文（只有采样参数，不含标识）。 */
+    /** `ParaAudio` 原文，仅供调用方使用。 */
     val parameters: String,
     val virtualModem: Boolean = false,
 ) {
@@ -51,7 +49,7 @@ class AudioStreamInfo(
     }
 
     override fun toString() =
-        "数据会话 $dataSessionId（${sampleRate}Hz / $channels 声道 / $bitsPerSample 位，编码 ${codec.label}，${transport.label}）"
+        "数据会话（${sampleRate}Hz / $channels 声道 / $bitsPerSample 位，编码 ${codec.label}，${transport.label}）"
 }
 
 /**
@@ -165,8 +163,7 @@ class AudioFraming internal constructor(
         val leading = if (leadingFrames > 0) "，开头跳过 $leadingFrames 帧非 RTP" else ""
         return "分帧=$frame（$layers$leading），载荷 ${payloadCodec.label}，PT=$payloadType，" +
             "SSRC=$ssrc（${AudioBus.label(AudioBus.of(ssrc))}），RTP 头 $rtpHeader，" +
-            "前几包载荷 ${payloadLengths.joinToString("/")} 字节，可播放=${if (playable) "是" else "否（像噪声，静音）"}，" +
-            "原始前 ${headBytes.size} 字节=${headBytes.toHex()}，载荷前 ${payloadHeadBytes.size} 字节=${payloadHeadBytes.toHex()}"
+            "前几包载荷 ${payloadLengths.joinToString("/")} 字节，可播放=${if (playable) "是" else "否（像噪声，静音）"}"
     }
 }
 
@@ -189,11 +186,12 @@ class AudioSummary internal constructor(
     val byteOrder: PcmByteOrder,
     /** 各路收到的包数，例如「第 8 路 1200 包、第 0 路 56 包」。 */
     val streams: String,
+    private val setupStatusCode: Int? = null,
 ) {
     override fun toString(): String {
         val setup = if (setupPort == 0) "SETUP 没发出" else "SETUP 已发（端口 $setupPort）"
-        val answer = setupAnswer ?: "手机没有应答 SETUP"
-        return "音频汇总：会话 $dataSessionId｜$setup｜$answer｜手机连入数据端口${yesNo(dataConnected)}｜" +
+        val answer = if (setupAnswer == null) "手机没有应答 SETUP" else "SETUP 状态码 ${setupStatusCode ?: "未知"}"
+        return "音频汇总：$setup｜$answer｜手机连入数据端口${yesNo(dataConnected)}｜" +
             "收到 $dataBytes 字节｜$framing｜音频包 $packets（${streams.ifEmpty { "没有分路" }}；RTCP $rtcpPackets，" +
             "序号跳变 $sequenceGaps，坏帧 $badFrames）｜PCM 字节序 ${byteOrder.label}"
     }
@@ -255,7 +253,7 @@ sealed class AudioEvent {
 
     /** 手机触发了数据会话（OPTIONS），已回 200，接着开端口、发 SETUP。 */
     class Requested(val stream: AudioStreamInfo) : AudioEvent() {
-        override fun toString() = "手机要开声音：$stream，ParaAudio=${stream.parameters}"
+        override fun toString() = "手机要开声音：$stream"
     }
 
     /** 数据端口开好了，SETUP 已发。 */
@@ -269,7 +267,7 @@ sealed class AudioEvent {
         override fun toString() = "开不了音频端口，没发 SETUP：$reason"
     }
 
-    /** 手机对 SETUP 的应答（按 CSeq 对应）。状态行和全部头部原样列出。 */
+    /** 手机对 SETUP 的应答（按 CSeq 对应）。保留原始状态行和头部，诊断仅使用状态码和数量。 */
     class SetupAnswered(
         val stream: AudioStreamInfo,
         val statusLine: String,
@@ -280,8 +278,7 @@ sealed class AudioEvent {
     ) : AudioEvent() {
         val accepted: Boolean get() = statusCode == 200
 
-        override fun toString() = "手机应答 SETUP（${afterMillis}ms 后）：$statusLine；头部 " +
-            headers.joinToString("；") { (name, value) -> "$name: ${value.take(MAX_VALUE_CHARS)}" }
+        override fun toString() = "手机应答 SETUP（${afterMillis}ms 后）：状态码 ${statusCode ?: "未知"}，${headers.size} 个头部"
     }
 
     /** 手机连上了车机开的数据端口。 */
@@ -303,7 +300,7 @@ sealed class AudioEvent {
     class FramingUnknown(val stream: AudioStreamInfo, val reason: String, head: ByteArray) : AudioEvent() {
         private val headBytes = head.copyOf()
         val head: ByteArray get() = headBytes.copyOf()
-        override fun toString() = "分帧识别不出来：$reason；前 ${headBytes.size} 字节=${headBytes.toHex()}"
+        override fun toString() = "分帧识别不出来：$reason"
     }
 
     /** 第一包音频已经交出。 */
@@ -354,10 +351,6 @@ sealed class AudioEvent {
     /** 数据会话结束。[summary] 是一行汇总：SETUP 有没有被应答、手机连没连、收到多少字节、分帧结论。 */
     class Ended(val stream: AudioStreamInfo, val reason: AudioEndReason, val summary: AudioSummary) : AudioEvent() {
         override fun toString() = "数据会话结束（${reason.label}）；$summary"
-    }
-
-    private companion object {
-        const val MAX_VALUE_CHARS = 200
     }
 }
 

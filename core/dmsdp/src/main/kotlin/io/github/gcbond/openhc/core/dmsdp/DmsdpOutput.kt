@@ -1,7 +1,6 @@
 package io.github.gcbond.openhc.core.dmsdp
 
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioTransport
-import io.github.gcbond.openhc.core.common.toHex
 import kotlinx.serialization.json.JsonObject
 
 /** DMSDP 层涉及的 TCP 连接。UDP 保活单独走 [DmsdpSession.onDatagram]。 */
@@ -191,7 +190,10 @@ sealed class DmsdpEvent : DmsdpOutput {
      * （例如数据会话的 `SET_PARAMETER`）、手机的响应，以及格式不符合保活/时间同步要求的同名请求。
      */
     class UnhandledControlMessage(val message: DmsdpMessage) : DmsdpEvent() {
-        override fun toString() = "UnhandledControlMessage(${message.startLine})"
+        override fun toString(): String {
+            val kind = if (message.isResponse) "响应，状态码 ${message.statusCode ?: "未知"}" else "请求"
+            return "UnhandledControlMessage($kind，${message.headers.size} 个头部，正文 ${message.bodySize} 字节)"
+        }
     }
 
     /**
@@ -201,7 +203,7 @@ sealed class DmsdpEvent : DmsdpOutput {
      * 跳过对听感没影响。看到的格式（一次连接里 3 段，结构是推测）：
      * `'#'(0x23) ‖ module(BE32，等于声音数据会话号) ‖ type(BE32，0xFEDCBA03) ‖ 1 字节（3 段依次 1、2、3，推测是开头/中间/结尾）
      * ‖ 序号(BE32) ‖ 分片号(BE16，从 0 起) ‖ 分片长度(BE16) ‖ 数据`；3 段拼起来 4110 字节，开头 14 字节是包头，其后 4096 字节 PCM。
-     * [count] 是本连接里第几个，[size] 是载荷字节数，[head] 是开头最多 [HEAD_BYTES] 字节（十六进制写进日志）。
+     * [count] 是本连接里第几个，[size] 是载荷字节数，[head] 是开头最多 [HEAD_BYTES] 字节（仅供调用方分析）。
      * 只交出前几个和之后每第 100 个。
      */
     class UnrecognizedControlPayload(val count: Int, val size: Int, head: ByteArray) : DmsdpEvent() {
@@ -209,7 +211,7 @@ sealed class DmsdpEvent : DmsdpOutput {
 
         val head: ByteArray get() = headBytes.copyOf()
 
-        override fun toString() = "UnrecognizedControlPayload(第 $count 个，$size 字节，开头 ${headBytes.toHex()})"
+        override fun toString() = "UnrecognizedControlPayload(第 $count 个，$size 字节)"
 
         companion object {
             const val HEAD_BYTES = 48
@@ -273,6 +275,9 @@ sealed class DmsdpEvent : DmsdpOutput {
         override fun toString() = "UnsupportedDeviceCommand(module=$module, command=$command, ${body.size} 字节)"
     }
 
+    /** 镜像窗口建好、显示方式、操作许可、尺寸或隐私遮挡有变化。 */
+    data class MirrorChanged(val state: MirrorState) : DmsdpEvent()
+
     /**
      * 已应答手机的虚拟调制解调器能力询问（设备消息 module 1 / type 523）：[reply] 是发出去的那段 JSON。
      * 手机据此决定通话音频留在自己身上还是交给车机，见 [VirtualModemMessages]。
@@ -282,51 +287,33 @@ sealed class DmsdpEvent : DmsdpOutput {
     }
 
     /**
-     * 本层不处理的设备消息（module/type 组合），原样交出，没有应答。例如镜像相关的 module 1 / type 546，
+     * 本层不处理的设备消息（module/type 组合），原样交出，没有应答。例如没开镜像时的 module 1 / type 546，
      * 以及没开文件分享时的 module 1 / type 17。要回复时用 [DmsdpSession.sendDeviceData]。
      */
     class UnhandledDeviceData(val module: Long, val type: Int, val data: ByteArray) : DmsdpEvent() {
-        override fun toString() = if (type in setOf(503, 514, 515, 517, 544)) {
-            "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节)"
-        } else "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节：${preview(data)})"
-
-        private companion object {
-            const val PREVIEW_BYTES = 160
-            val LONG_TOKEN = Regex("[0-9A-Za-z+/=_-]{24,}")
-
-            /** 内容开头（多半是 JSON 文本）：不可打印字节换成点，长串隐去，免得把标识写进日志。 */
-            fun preview(data: ByteArray): String {
-                val text = buildString {
-                    for (i in 0 until minOf(data.size, PREVIEW_BYTES)) {
-                        val c = data[i].toInt() and 0xFF
-                        append(if (c in 0x20..0x7E) c.toChar() else '.')
-                    }
-                }.replace(LONG_TOKEN) { "<隐去 ${it.value.length} 字符>" }
-                return if (data.size > PREVIEW_BYTES) "$text…" else text
-            }
-        }
+        override fun toString() = "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节)"
     }
 
     // ---------- 音频数据会话（详情经 [io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener] 交出）----------
 
     /** 手机对音频 SETUP 回了 200：数据会话已建立，手机随后应当连车机的数据端口。 */
     class AudioSessionEstablished(val dataSessionId: String) : DmsdpEvent() {
-        override fun toString() = "AudioSessionEstablished($dataSessionId)"
+        override fun toString() = "AudioSessionEstablished"
     }
 
     /** 音频数据会话已拆除（[reason] 是一句话原因），对应的监听和连接已要求关闭。 */
     class AudioSessionTornDown(val dataSessionId: String, val reason: String) : DmsdpEvent() {
-        override fun toString() = "AudioSessionTornDown($dataSessionId, $reason)"
+        override fun toString() = "AudioSessionTornDown($reason)"
     }
 
     /** 手机连上了麦克风数据端口：车机开始往上送声音。 */
     class MicSessionEstablished(val dataSessionId: String) : DmsdpEvent() {
-        override fun toString() = "MicSessionEstablished($dataSessionId)"
+        override fun toString() = "MicSessionEstablished"
     }
 
     /** 麦克风数据会话已结束（[reason] 是一句话原因），对应的监听和连接已要求关闭。 */
     class MicSessionTornDown(val dataSessionId: String, val reason: String) : DmsdpEvent() {
-        override fun toString() = "MicSessionTornDown($dataSessionId, $reason)"
+        override fun toString() = "MicSessionTornDown($reason)"
     }
 
     /** 音频部分的诊断（例如音频回调抛了异常），不影响设备会话。 */
@@ -336,17 +323,17 @@ sealed class DmsdpEvent : DmsdpOutput {
 
     /** 手机触发了虚拟 Modem 的通话音频数据会话（[serviceType] 9 是麦克风、10 是扬声器）。 */
     class VirtualModemSessionRequested(val dataSessionId: String, val serviceType: String) : DmsdpEvent() {
-        override fun toString() = "VirtualModemSessionRequested($dataSessionId, serviceType=$serviceType)"
+        override fun toString() = "VirtualModemSessionRequested(serviceType=$serviceType)"
     }
 
     /** 虚拟 Modem 的通话音频数据会话已建立（手机连上了数据端口）。 */
     class VirtualModemSessionEstablished(val dataSessionId: String, val serviceType: String) : DmsdpEvent() {
-        override fun toString() = "VirtualModemSessionEstablished($dataSessionId, serviceType=$serviceType)"
+        override fun toString() = "VirtualModemSessionEstablished(serviceType=$serviceType)"
     }
 
     /** 虚拟 Modem 的通话音频数据会话已拆除（[reason] 是一句话原因）。 */
     class VirtualModemSessionTornDown(val dataSessionId: String, val reason: String) : DmsdpEvent() {
-        override fun toString() = "VirtualModemSessionTornDown($dataSessionId, $reason)"
+        override fun toString() = "VirtualModemSessionTornDown($reason)"
     }
 
     // ---------- 手机数据通道 ----------

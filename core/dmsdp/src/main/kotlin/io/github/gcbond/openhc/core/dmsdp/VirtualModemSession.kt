@@ -17,6 +17,7 @@ import io.github.gcbond.openhc.core.dmsdp.audio.MicEvent
 import io.github.gcbond.openhc.core.dmsdp.audio.MicPacketizer
 import io.github.gcbond.openhc.core.dmsdp.audio.MicParameters
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
+import io.github.gcbond.openhc.core.dmsdp.audio.PhoneCallPhase
 
 /**
  * 虚拟 Modem 的通话音频数据会话（simple 流程）。手机打电话时把通话上下行音频当成两次数据会话发过来，
@@ -75,6 +76,7 @@ internal class VirtualModemSession(
 
         /** 通话上行（车机 → 手机）：手机在 SETUP 的 `Transport` 里给的收端端口（`client_port`）。 */
         var clientPort = 0
+        var callConfirmed = false
 
         /** 通话上行的打包器：与媒体麦克风同一套（`AB ‖ BE16 长度 ‖ IV16 ‖ AES-CTR 密文` 包 RTP）。 */
         var uplink: MicPacketizer? = null
@@ -116,7 +118,7 @@ internal class VirtualModemSession(
                 depacketizer.feed(data, offset, length)
             } catch (e: RuntimeException) {
                 broken = true
-                note("通话下行拆包出错（${e.javaClass.simpleName}：${e.message}），之后不再拆包")
+                note("通话下行拆包出错（${e.javaClass.simpleName}），之后不再拆包")
             }
         }
 
@@ -152,7 +154,7 @@ internal class VirtualModemSession(
             try {
                 listener.onAudioPacket(packet)
             } catch (e: RuntimeException) {
-                note("通话下行交给播放端出错：${e.javaClass.simpleName}：${e.message}")
+                note("通话下行交给播放端出错：${e.javaClass.simpleName}")
             }
         }
 
@@ -163,6 +165,33 @@ internal class VirtualModemSession(
 
     private var speaker: Stream? = null
     private var mic: Stream? = null
+    private var activeBeforeMic = false
+    private var uplinkDisabled = false
+
+    /** 504 不带会话号。ACTIVE 只认领当前或随后第一条上行，不能用旧通话的 IDLE 关掉替换后的新上行。 */
+    fun onCallPhase(phase: PhoneCallPhase, out: DmsdpSession.Outputs) {
+        val stream = mic
+        activeBeforeMic = phase == PhoneCallPhase.ACTIVE && stream == null
+        if (stream == null) return
+        when (phase) {
+            PhoneCallPhase.ACTIVE -> stream.callConfirmed = true
+            PhoneCallPhase.IDLE -> if (stream.callConfirmed) endMic(out, "手机已挂断")
+            PhoneCallPhase.RINGING -> Unit
+        }
+    }
+
+    fun controlLost(out: DmsdpSession.Outputs) {
+        uplinkDisabled = true
+        endMic(out, "控制连接失联")
+    }
+
+    private fun endMic(out: DmsdpSession.Outputs, reason: String) {
+        val stream = mic ?: return
+        mic = null
+        stopMicCapture(stream)
+        out.add(DmsdpAction.CloseVirtualModemMic)
+        out.event(DmsdpEvent.VirtualModemSessionTornDown(stream.sessionId, reason))
+    }
 
     /** 通话上行正在推流（有会话、手机连上了、有收端端口）：此时 [DmsdpSession.sendMicAudio] 的声音走这里。 */
     val uplinkStreaming: Boolean
@@ -365,7 +394,7 @@ internal class VirtualModemSession(
         try {
             micListener.onMicEvent(MicEvent.Started(parameters))
         } catch (e: RuntimeException) {
-            note("通知麦克风开始采集出错：${e.javaClass.simpleName}：${e.message}")
+            note("通知麦克风开始采集出错：${e.javaClass.simpleName}")
         }
         note("通话上行开始：手机收端端口 ${stream.clientPort}，$parameters")
     }
@@ -454,7 +483,7 @@ internal class VirtualModemSession(
         this.out = out
         try {
             speaker?.let {
-                note("虚拟 Modem 扬声器数据连接断了（会话 ${it.sessionId}）")
+                note("虚拟 Modem 扬声器数据连接断了")
                 it.downlink?.finish()
             }
             speaker = null
@@ -467,7 +496,7 @@ internal class VirtualModemSession(
         this.out = out
         try {
             mic?.let {
-                note("虚拟 Modem 麦克风数据连接断了（会话 ${it.sessionId}）")
+                note("虚拟 Modem 麦克风数据连接断了")
                 stopMicCapture(it)
             }
             mic = null
@@ -484,7 +513,7 @@ internal class VirtualModemSession(
         try {
             micListener.onMicEvent(MicEvent.Stopped(parameters, MicEndReason.PEER_CLOSED, summaryOf(stream)))
         } catch (e: RuntimeException) {
-            note("通知麦克风停止采集出错：${e.javaClass.simpleName}：${e.message}")
+            note("通知麦克风停止采集出错：${e.javaClass.simpleName}")
         }
     }
 
@@ -526,7 +555,7 @@ internal class VirtualModemSession(
             return
         }
         if (message.method != SET_PARAMETER) {
-            note("虚拟 Modem 的 ${message.method} 请求没有实现，没有应答")
+            note("虚拟 Modem 收到未实现的请求，没有应答")
             return
         }
         val trigger = triggerMethod(message)
@@ -534,7 +563,7 @@ internal class VirtualModemSession(
             trigger.equals(TRIGGER_OPTIONS, ignoreCase = true) -> onTriggerOptions(message)
             trigger.equals(TRIGGER_TEARDOWN, ignoreCase = true) || trigger.equals(TRIGGER_CLOSE, ignoreCase = true) ->
                 onTeardown(message)
-            trigger != null -> note("手机触发了没实现的虚拟 Modem 操作「${trigger.take(32)}」，没有应答")
+            trigger != null -> note("手机触发了没实现的虚拟 Modem 操作，没有应答")
             // 手机在会话建好后发新的采样参数（AudioParameter），只需回 200。
             message.header(AUDIO_PARAMETER) != null -> onAudioParameter(message)
             else -> note("虚拟 Modem 的 SET_PARAMETER 没有触发字段，没有应答")
@@ -547,19 +576,20 @@ internal class VirtualModemSession(
             ?: return note("虚拟 Modem 触发消息的 DataSessionID 不可用")
         val serviceId = message.header(SERVICE_ID) ?: return
         val serviceType = message.header(SERVICE_TYPE) ?: return
-        val expected = if (serviceId == DmsdpConfig.VIRMODEM_SPEAKER_SERVICE_ID) "10" else "9"
+        val isSpeaker = serviceId == DmsdpConfig.VIRMODEM_SPEAKER_SERVICE_ID
+        if (!isSpeaker && uplinkDisabled) return
+        val expected = if (isSpeaker) "10" else "9"
         if (serviceType != expected) return
         if (message.header(SIMPLE) != "1") {
-            note("手机要求非 simple 的虚拟 Modem 流程（Simple=${message.header(SIMPLE)?.take(8)}），没有实现，没有应答")
+            note("手机要求非 simple 的虚拟 Modem 流程，没有实现，没有应答")
             return
         }
         // 先回 200，手机在这一步只等它。
         reply(serviceId, serviceType, sessionId, cseq)
         val target = out ?: return
-        val isSpeaker = serviceId == DmsdpConfig.VIRMODEM_SPEAKER_SERVICE_ID
         val existing = if (isSpeaker) speaker else mic
         if (existing != null && existing.sessionId == sessionId) {
-            note("手机重复触发同一个虚拟 Modem 会话 $sessionId，已回 200")
+            note("手机重复触发同一个虚拟 Modem 会话，已回 200")
             return
         }
         val stream = Stream(serviceId, serviceType, sessionId)
@@ -582,6 +612,8 @@ internal class VirtualModemSession(
             target.add(DmsdpAction.OpenVirtualModemSpeakers)
         } else {
             mic?.let { stopMicCapture(it) }
+            stream.callConfirmed = activeBeforeMic
+            activeBeforeMic = false
             mic = stream
             target.event(DmsdpEvent.VirtualModemSessionRequested(sessionId, serviceType))
             target.add(DmsdpAction.OpenVirtualModemMic)
@@ -607,8 +639,10 @@ internal class VirtualModemSession(
         val cseq = message.header(CSEQ)?.takeIf { CSEQ_PATTERN.matches(it) } ?: return
         val serviceId = message.header(SERVICE_ID) ?: return
         val active = if (serviceId == DmsdpConfig.VIRMODEM_SPEAKER_SERVICE_ID) speaker else mic
-        val sessionId = message.header(DATA_SESSION_ID)?.takeIf { SESSION_PATTERN.matches(it) } ?: active?.sessionId ?: return
+        // 兼容省略会话号的拆除请求。明确给了错误的号或服务类型时，不能当作当前会话的请求。
+        val sessionId = message.header(DATA_SESSION_ID) ?: active?.sessionId ?: return
         val serviceType = message.header(SERVICE_TYPE) ?: active?.serviceType ?: return
+        if (!SESSION_PATTERN.matches(sessionId) || (active != null && serviceType != active.serviceType)) return
         reply(serviceId, serviceType, sessionId, cseq)
         val target = out ?: return
         if (serviceId == DmsdpConfig.VIRMODEM_SPEAKER_SERVICE_ID) {
@@ -620,10 +654,7 @@ internal class VirtualModemSession(
                 target.event(DmsdpEvent.VirtualModemSessionTornDown(sessionId, "手机拆除"))
             }
         } else if (mic?.sessionId == sessionId) {
-            mic?.let { stopMicCapture(it) }
-            mic = null
-            target.add(DmsdpAction.CloseVirtualModemMic)
-            target.event(DmsdpEvent.VirtualModemSessionTornDown(sessionId, "手机拆除"))
+            endMic(target, "手机拆除")
         }
     }
 

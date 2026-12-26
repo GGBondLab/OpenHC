@@ -207,6 +207,7 @@ internal class DesktopApp(private val options: DesktopOptions, private val out: 
                 firstFrameAt = System.nanoTime()
                 log("收到首帧" + (if (phoneAt != 0L) "（距手机连上 ${seconds(firstFrameAt - phoneAt)}）" else ""))
             }
+            is SessionEvent.MirrorChanged -> log("镜像状态：${event.state}")
             is SessionEvent.Diagnostic -> log("诊断（${event.layer}）：${event.message}")
             is SessionEvent.Ended -> {
                 endReason = event.reason

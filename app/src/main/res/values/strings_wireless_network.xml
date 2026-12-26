@@ -68,5 +68,5 @@
     <string name="settings_car_hotspot_auto_closing">正在关掉车机热点……</string>
     <string name="settings_car_hotspot_auto_unsupported">这台车机的系统不支持自动打开热点，请在车机设置里自己打开。</string>
     <string name="settings_car_hotspot_auto_denied">车机系统不让 OpenHC 打开热点，请在车机设置里自己打开。</string>
-    <string name="settings_adb_failed">没有成功（超时或出错）。请导出诊断日志反馈。</string>
+    <string name="settings_adb_failed">操作未完成，请检查车机无线 ADB 是否开启并已授权。</string>
 </resources>

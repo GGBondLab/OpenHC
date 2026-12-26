@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,8 +50,8 @@ import io.github.gcbond.openhc.settings.AppSettings
 private val RAIL_MIN = 700.dp
 
 /**
- * 设置页：顶栏左边「返回」和「设置」，正中深浅色切换，右边一句生效说明。宽屏左边是分类目录（画面、连接方式、启动、
- * 声音、方向盘按键、诊断），右边只显示选中的那一类；窄屏不排目录，各组从上到下排一列。版本行在最下面。
+ * 设置页：顶栏左边「返回」和「设置」，正中深浅色切换，右边一句生效说明。宽屏左侧是分类目录，
+ * 右边只显示选中的那一类；窄屏不排目录，各组从上到下排一列。版本行在最下面。
  * 大部分设置下次连接时生效，个别项（自动连接、开机启动等）在各自说明里写了；回首页时有连接正用着旧设置会弹框提醒
  * （见 [io.github.gcbond.openhc.settings.ReconnectReminder]）。
  *
@@ -85,6 +86,7 @@ internal fun SettingsScreen(
             ) {
                 SettingsTopBar(onBack, showHint = rail, Modifier.padding(top = if (compact) 10.dp else 18.dp))
                 if (rail) {
+                    // 保存枚举本身，不保存下标，新增或调整分类顺序时仍能恢复原来的选择。
                     var selected by rememberSaveable { mutableStateOf(SettingsCategory.PICTURE) }
                     Row(
                         Modifier
@@ -109,7 +111,7 @@ internal fun SettingsScreen(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(key(selected.name) { rememberScrollState() })
                                 .padding(bottom = 16.dp),
                         ) {
                             CompositionLocalProvider(LocalGroupTitles provides false) { content(selected) }
@@ -132,7 +134,9 @@ internal fun SettingsScreen(
                             .padding(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
                     ) {
-                        for (category in SettingsCategory.values()) content(category)
+                        for (category in SettingsCategory.values()) {
+                            key(category.name) { content(category) }
+                        }
                         VersionFooter()
                     }
                 }
@@ -145,6 +149,7 @@ internal fun SettingsScreen(
 private enum class SettingsCategory(val label: Int) {
     PICTURE(R.string.settings_group_picture),
     CONNECTION(R.string.settings_group_connection),
+    PROJECTION(R.string.settings_group_projection),
     STARTUP(R.string.settings_boot_title),
     AUDIO(R.string.settings_audio),
     PHONE_INFO(R.string.phone_info),
@@ -155,6 +160,7 @@ private enum class SettingsCategory(val label: Int) {
 private fun SettingsCategory.glyph(): ImageVector = when (this) {
     SettingsCategory.PICTURE -> Glyphs.Monitor
     SettingsCategory.CONNECTION -> Glyphs.Wifi
+    SettingsCategory.PROJECTION -> Glyphs.Cast
     SettingsCategory.STARTUP -> Glyphs.Power
     SettingsCategory.AUDIO -> Glyphs.Speaker
     SettingsCategory.PHONE_INFO -> Glyphs.Phone
@@ -181,6 +187,9 @@ private fun CategoryContent(
             LePairingSetting()
             UsbAutoConnectSettingsSection()
             RestoreWifiSetting()
+        }
+        SettingsCategory.PROJECTION -> SettingsGroup(stringResource(R.string.settings_group_projection)) {
+            PhoneMirrorSetting(settings)
         }
         SettingsCategory.STARTUP ->
             BootStartSettingsSection(autoConnect = wireless.connectOnBluetooth && !wireless.wiredOnly) {

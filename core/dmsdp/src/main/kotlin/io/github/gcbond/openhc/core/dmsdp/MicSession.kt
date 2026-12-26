@@ -7,7 +7,6 @@ import io.github.gcbond.openhc.core.dmsdp.audio.MicPacketizer
 import io.github.gcbond.openhc.core.dmsdp.audio.MicParameters
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.MicSummary
-import io.github.gcbond.openhc.core.dmsdp.audio.describeHeaders
 import java.security.SecureRandom
 
 /**
@@ -28,7 +27,7 @@ import java.security.SecureRandom
  *
  * 同一时间只有一个数据会话；新的 DataSessionID 触发时先拆旧的。格式不对只出诊断、不回应、不抛异常。
  *
- * 这套流程还没有在真机上验证过；手机发来的 SETUP、对能力协商的应答和没处理的请求都把头部原样记进诊断，方便对照。
+ * 手机的首行和头部可能包含私有字段，诊断只记录状态码和头部数量。
  */
 internal class MicSession(
     private val config: DmsdpConfig.Mic,
@@ -193,14 +192,14 @@ internal class MicSession(
                     // CLOSE 和 TEARDOWN 一样处理：回 200，关掉对得上的会话。
                     trigger.equals(TRIGGER_TEARDOWN, ignoreCase = true) || trigger.equals(TRIGGER_CLOSE, ignoreCase = true) ->
                         onTeardown(message)
-                    trigger != null -> unhandled(message, "手机触发了没实现的麦克风操作「${trigger.take(32)}」，没有应答")
+                    trigger != null -> unhandled(message, "手机触发了没实现的麦克风操作，没有应答")
                     message.header(AUDIO_PARAMETER) != null -> onAudioParameter(message)
                     else -> unhandled(message, "麦克风服务的 SET_PARAMETER 没有触发字段，没有应答")
                 }
             }
             SETUP -> onSetup(message)
             TEARDOWN -> onTeardown(message)
-            else -> unhandled(message, "麦克风服务的 ${message.method} 请求没有实现，没有应答")
+            else -> unhandled(message, "麦克风服务收到未实现的请求，没有应答")
         }
     }
 
@@ -209,7 +208,7 @@ internal class MicSession(
         val sessionId = validSessionId(message) ?: return
         val simple = message.header(SIMPLE)
         if (simple != "1") {
-            note(null, "手机要求非 simple 的麦克风流程（Simple=${simple?.take(8)}），没有实现，没有应答")
+            note(null, "手机要求非 simple 的麦克风流程，没有实现，没有应答")
             return
         }
         reply(sessionId, cseq)
@@ -236,7 +235,7 @@ internal class MicSession(
         val sessionId = validSessionId(message) ?: return
         val stream = current
         if (stream == null || stream.parameters.dataSessionId != sessionId) {
-            note(stream?.parameters, "手机 SETUP 的数据会话 $sessionId 不是当前的麦克风会话，没有应答")
+            note(stream?.parameters, "手机 SETUP 的数据会话不是当前的麦克风会话，没有应答")
             return
         }
         val ports = clientPorts(message.header(TRANSPORT))
@@ -270,7 +269,7 @@ internal class MicSession(
         if (active != null && active.parameters.dataSessionId == sessionId) {
             end(active, MicEndReason.PEER_TEARDOWN)
         } else {
-            note(null, "手机拆除的麦克风会话 $sessionId 不是当前的，已回 200")
+            note(null, "手机拆除的麦克风会话不是当前的，已回 200")
         }
     }
 
@@ -300,7 +299,7 @@ internal class MicSession(
     private fun onResponse(message: DmsdpMessage) {
         val cseq = message.header(CSEQ) ?: return
         pendingOptions.remove(cseq)
-        note(current?.parameters, "手机应答了麦克风能力协商：${message.startLine}；头部 ${describeHeaders(message.headers)}")
+        note(current?.parameters, "手机应答了麦克风能力协商：状态码 ${message.statusCode ?: "未知"}，${message.headers.size} 个头部")
     }
 
     // ---------------- 发送与收尾 ----------------
@@ -352,7 +351,7 @@ internal class MicSession(
     private fun parse(sessionId: String, text: String?): MicParameters? {
         val parameters = parseParameters(sessionId, text ?: "")
         if (parameters == null) {
-            note(null, "手机要的麦克风参数不支持（${text?.take(MAX_PARAMETER_CHARS)}），只支持 16 位单/双声道")
+            note(null, "手机要的麦克风参数不支持，只支持 16 位单/双声道")
         }
         return parameters
     }
@@ -387,7 +386,7 @@ internal class MicSession(
 
     private fun unhandled(message: DmsdpMessage, why: String) {
         out?.event(DmsdpEvent.UnhandledControlMessage(message))
-        note(current?.parameters, "$why（${message.startLine}；头部 ${describeHeaders(message.headers)}）")
+        note(current?.parameters, "$why（${message.headers.size} 个头部）")
     }
 
     private fun note(parameters: MicParameters?, message: String) = emit(MicEvent.Note(parameters, message))
@@ -399,7 +398,7 @@ internal class MicSession(
         } catch (e: Exception) {
             listenerFailures++
             if (listenerFailures <= MAX_LISTENER_FAILURE_NOTES) {
-                out?.event(DmsdpEvent.AudioNote("麦克风回调抛出异常：${e.javaClass.simpleName}：${e.message}"))
+                out?.event(DmsdpEvent.AudioNote("麦克风回调抛出异常：${e.javaClass.simpleName}"))
             }
         }
     }

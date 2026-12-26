@@ -4,12 +4,14 @@ import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.auth.HiCarAuthAction
 import io.github.gcbond.openhc.core.auth.InMemoryTrustStore
 import io.github.gcbond.openhc.core.common.hexToBytes
+import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.MicEndReason
 import io.github.gcbond.openhc.core.dmsdp.audio.MicEvent
 import io.github.gcbond.openhc.core.dmsdp.audio.MicProfile
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.hisight.HiSightConfig
 import java.util.TimeZone
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -40,8 +42,8 @@ class MicSessionWiringTest {
         val fake = FakeLayers()
         override fun nearby(): NearbyLayer = fake.nearby()
         override fun auth(): AuthLayer = fake.auth()
-        override fun dmsdp(sessionKey: ByteArray, phoneIp: String, phoneVersion: String?) = real.dmsdp(sessionKey, phoneIp, phoneVersion)
-        override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink) = fake.hisight(sessionKey, sink)
+        override fun dmsdp(sessionKey: ByteArray, device: DmsdpConfig) = real.dmsdp(sessionKey, device)
+        override fun hisight(sessionKey: ByteArray, sink: AccessUnitSink, stream: HiSightConfig) = fake.hisight(sessionKey, sink, stream)
     }
 
     private fun config(mic: MicSettings? = MicSettings()) = ReceiverConfig(

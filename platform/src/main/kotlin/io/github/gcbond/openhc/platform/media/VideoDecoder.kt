@@ -215,6 +215,9 @@ class VideoDecoder @JvmOverloads constructor(
     @Volatile
     private var flushing = false
 
+    // 竖屏试解可能启动成功后才报错。只在当前码流、相同尺寸下跳过失败的候选。
+    private val failedTrials = mutableSetOf<Triple<String, Int, Int>>()
+    private var activeTrial: Triple<String, Int, Int>? = null
     private var codecSps: H264Sps? = null
     private var codecDecodeOrder = false
 
@@ -246,6 +249,9 @@ class VideoDecoder @JvmOverloads constructor(
     /** 最近一帧到达的时间（毫秒，任意线程可读），还没收到过为 -1。 */
     @Volatile
     private var lastArrivalMs = -1L
+
+    /** 从最后一个视频帧算起的静默时长。尚无视频帧时不推测流已中断。 */
+    val frameSilenceMs: Long get() = lastArrivalMs.let { if (it < 0) 0 else now() - it }
 
     // ---------------------------------------------------------------- 解码线程独占
 
@@ -385,6 +391,13 @@ class VideoDecoder @JvmOverloads constructor(
         }
     }
 
+    override fun onVideoSuppressed() {
+        // 仅在确实跳过视频帧时重置解码链，保留 SPS/PPS，让恢复时的关键帧能直接接上。
+        lock.withLock {
+            if (!closed) teardownLocked(null)
+        }
+    }
+
     /** HiSight 视频回调：在调用 feedVideo 的线程上同步执行，帧数据只在回调期间有效。 */
     override fun onAccessUnit(unit: AccessUnit) {
         queueAccessUnit(unit.data, unit.offset, unit.length, unit.presentationTimeUs, afterGap = unit.gapBefore != null)
@@ -420,6 +433,7 @@ class VideoDecoder @JvmOverloads constructor(
         lock.withLock {
             if (closed) return
             teardownLocked(null)
+            failedTrials.clear()
             params.clear()
             sawBSlice = false
             maxInputSize = 0
@@ -817,6 +831,10 @@ class VideoDecoder @JvmOverloads constructor(
         val candidates: List<DecoderCatalog.Candidate?> =
             DecoderCatalog.candidates(sps.width, sps.height).ifEmpty { listOf(null) }
         for (candidate in candidates) {
+            val trial = if (candidate?.size == DecoderCatalog.Size.PORTRAIT_TRIAL) {
+                Triple(candidate.name, sps.width, sps.height)
+            } else null
+            if (trial != null && trial in failedTrials) continue
             val vendorKeys = if (options.vendorLowLatency && candidate != null) {
                 VendorLowLatency.keys(candidate.name, decodeOrder)
             } else {
@@ -827,11 +845,13 @@ class VideoDecoder @JvmOverloads constructor(
                 val c = createCodec(candidate) ?: break
                 val format = buildFormat(candidate, tier, sps, csd0, csd1, inputSize, vendorKeys)
                 if (startCodec(c, format, surface, tier)) {
+                    activeTrial = trial
                     installLocked(c, sps, decodeOrder, surface, tier)
                     return true
                 }
                 releaseQuietly(c)
             }
+            if (trial != null) failedTrials.add(trial)
         }
         Log.e(TAG, "没有能用的 H.264 解码器（${sps.width}x${sps.height}）")
         if (placeholder?.surface === surface) closePlaceholderLocked()
@@ -929,6 +949,9 @@ class VideoDecoder @JvmOverloads constructor(
 
     /** 释放当前解码器（没有就什么都不做），缓存作废，之后丢帧等关键帧；[reason] 为 null 时不通知。 */
     private fun teardownLocked(reason: ResyncReason?) {
+        if (reason == ResyncReason.DECODER_ERROR || reason == ResyncReason.DECODER_STALLED) {
+            activeTrial?.let { failedTrials.add(it) }
+        }
         val released = releaseCodecLocked()
         if (released != null) Log.i(TAG, "解码器已释放" + (reason?.let { "（$it）" } ?: ""))
         val lost = cache.clear()
@@ -941,6 +964,7 @@ class VideoDecoder @JvmOverloads constructor(
         val c = codec
         codec = null
         codecName = null
+        activeTrial = null
         codecSps = null
         codecDecodeOrder = false
         retiringCodec = null

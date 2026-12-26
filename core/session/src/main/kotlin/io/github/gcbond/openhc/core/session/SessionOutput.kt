@@ -3,6 +3,7 @@ package io.github.gcbond.openhc.core.session
 import io.github.gcbond.openhc.core.auth.AuthFailure
 import io.github.gcbond.openhc.core.auth.AuthMode
 import io.github.gcbond.openhc.core.dmsdp.KeepAliveMode
+import io.github.gcbond.openhc.core.dmsdp.MirrorState
 import io.github.gcbond.openhc.core.hisight.HiSightEndReason
 
 /**
@@ -205,6 +206,11 @@ sealed class SessionEvent : SessionOutput {
     /** 认证成功，会话密钥已交给后面几层（不经过事件）。 */
     class Authenticated(val mode: AuthMode) : SessionEvent() {
         override fun toString() = "Authenticated($mode)"
+    }
+
+    /** 请求镜像时在认证成功后先报告初始状态，之后随手机窗口变化更新。null 表示未能协商镜像，沿用默认桌面。 */
+    class MirrorChanged(val state: MirrorState?) : SessionEvent() {
+        override fun toString() = "MirrorChanged(启用=${state != null})"
     }
 
     /** 设备会话的控制连接已切到加密，开始保活；[keepAlive] 是手机选的保活方式。 */

@@ -2,7 +2,6 @@ package io.github.gcbond.openhc.core.dmsdp.audio
 
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.common.codec.JsonCodec
-import io.github.gcbond.openhc.core.common.toHex
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -58,7 +57,7 @@ enum class AudioRoute(val label: String) {
  * | 14、16 | UTF-8 JSON `{"contentType":…,"focusType":…,"usage":…}` | 分流后单独一路的焦点：focusType 1～4 要、5 放弃 |
  * | 15 | UTF-8 JSON | 手机的多路音频策略（带非空的 `multiPolicy` 表示手机在分流） |
  * | 57 | 不看 | 放弃全部焦点 |
- * | 其他（如 11～13 音量） | — | 本机不解释，原样记录 |
+ * | 其他（如 11～13 音量） | — | 本机只记录类型和长度 |
  *
  * 数据对不上格式时不抛异常：[action] 记为 [Action.OTHER]、[problem] 写明原因（声音的问题不能连累设备会话）。
  * toString 是一行中文，不含设备标识。
@@ -77,7 +76,7 @@ class PhoneAudioFocus internal constructor(
     val multiPolicy: Boolean,
     /** 格式不对时的原因；正常为 null。 */
     val problem: String?,
-    data: ByteArray,
+    private val size: Int,
 ) {
     enum class Action(val label: String) {
         REQUEST("要焦点"),
@@ -86,9 +85,6 @@ class PhoneAudioFocus internal constructor(
         POLICY("多路策略"),
         OTHER("未解释"),
     }
-
-    private val head = data.copyOf(minOf(data.size, MAX_SHOWN_BYTES))
-    private val size = data.size
 
     /** 用途对应的出声通道；用途未知时为 null。 */
     val route: AudioRoute? get() = usage?.let { AudioRoute.ofUsage(it) }
@@ -104,8 +100,8 @@ class PhoneAudioFocus internal constructor(
             if (action == Action.POLICY) append(if (multiPolicy) "，带 multiPolicy（手机在分流）" else "，没带 multiPolicy")
             problem?.let { append("；").append(it) }
         }
-        val bytes = if (action == Action.POLICY || split) "" else "（$size 字节：${head.toHex()}${if (size > head.size) "…" else ""}）"
-        return what + bytes
+        // 不认识的消息也可能带有设备信息。事件只保留长度，避免日志和诊断报告携带正文。
+        return if (action == Action.POLICY || split) what else "$what（$size 字节）"
     }
 
     companion object {
@@ -115,7 +111,6 @@ class PhoneAudioFocus internal constructor(
         const val TYPE_SPLIT_2 = 16
         const val TYPE_POLICY = 15
         const val TYPE_ABANDON_ALL = 57
-        private const val MAX_SHOWN_BYTES = 16
         private const val MAX_USAGE_DIGITS = 4
 
         /** 解析一条 module 4 设备消息的数据。不抛异常。 */
@@ -124,8 +119,8 @@ class PhoneAudioFocus internal constructor(
             TYPE_ABANDON -> legacy(type, Action.ABANDON, null, data)
             TYPE_SPLIT, TYPE_SPLIT_2 -> split(type, data)
             TYPE_POLICY -> policy(data)
-            TYPE_ABANDON_ALL -> PhoneAudioFocus(type, Action.ABANDON_ALL, false, null, null, null, false, null, data)
-            else -> PhoneAudioFocus(type, Action.OTHER, false, null, null, null, false, null, data)
+            TYPE_ABANDON_ALL -> PhoneAudioFocus(type, Action.ABANDON_ALL, false, null, null, null, false, null, data.size)
+            else -> PhoneAudioFocus(type, Action.OTHER, false, null, null, null, false, null, data.size)
         }
 
         fun focusLabel(focusType: Int): String = when (focusType) {
@@ -141,21 +136,21 @@ class PhoneAudioFocus internal constructor(
             val text = String(data, Charsets.ISO_8859_1)
             val usage = text.takeIf { it.length in 1..MAX_USAGE_DIGITS && it.all { c -> c in '0'..'9' } }?.toInt()
             val problem = if (usage == null) "数据不是十进制用途号，用途按未知处理" else null
-            return PhoneAudioFocus(type, action, false, focusType, usage, null, false, problem, data)
+            return PhoneAudioFocus(type, action, false, focusType, usage, null, false, problem, data.size)
         }
 
         /** type 14、16：`{"contentType":…,"focusType":…,"usage":…}`，数字也接受写成字符串。 */
         private fun split(type: Int, data: ByteArray): PhoneAudioFocus {
             val json = parseJson(data)
-                ?: return PhoneAudioFocus(type, Action.OTHER, true, null, null, null, false, "数据不是 JSON 对象", data)
+                ?: return PhoneAudioFocus(type, Action.OTHER, true, null, null, null, false, "数据不是 JSON 对象", data.size)
             val focusType = intField(json, "focusType")
             val usage = intField(json, "usage")
             val contentType = intField(json, "contentType")
-            fun other(problem: String) = PhoneAudioFocus(type, Action.OTHER, true, null, usage, contentType, false, problem, data)
+            fun other(problem: String) = PhoneAudioFocus(type, Action.OTHER, true, null, usage, contentType, false, problem, data.size)
             if (usage == null) return other("缺少整数 usage")
             return when (focusType) {
-                in 1..4 -> PhoneAudioFocus(type, Action.REQUEST, true, focusType, usage, contentType, false, null, data)
-                TYPE_ABANDON -> PhoneAudioFocus(type, Action.ABANDON, true, null, usage, contentType, false, null, data)
+                in 1..4 -> PhoneAudioFocus(type, Action.REQUEST, true, focusType, usage, contentType, false, null, data.size)
+                TYPE_ABANDON -> PhoneAudioFocus(type, Action.ABANDON, true, null, usage, contentType, false, null, data.size)
                 else -> other("focusType ${focusType ?: "缺失"} 不认识")
             }
         }
@@ -163,7 +158,7 @@ class PhoneAudioFocus internal constructor(
         /** type 15：JSON 对象，`multiPolicy` 非空（字符串、对象或数组都算）表示手机在按多路策略分流。 */
         private fun policy(data: ByteArray): PhoneAudioFocus {
             val json = parseJson(data)
-                ?: return PhoneAudioFocus(TYPE_POLICY, Action.OTHER, false, null, null, null, false, "策略不是 JSON 对象", data)
+                ?: return PhoneAudioFocus(TYPE_POLICY, Action.OTHER, false, null, null, null, false, "策略不是 JSON 对象", data.size)
             val value = json["multiPolicy"]
             val present = when (value) {
                 null, JsonNull -> false
@@ -171,7 +166,7 @@ class PhoneAudioFocus internal constructor(
                 is JsonObject -> value.isNotEmpty()
                 is JsonArray -> value.isNotEmpty()
             }
-            return PhoneAudioFocus(TYPE_POLICY, Action.POLICY, false, null, null, null, present, null, data)
+            return PhoneAudioFocus(TYPE_POLICY, Action.POLICY, false, null, null, null, present, null, data.size)
         }
 
         private fun parseJson(data: ByteArray): JsonObject? = try {

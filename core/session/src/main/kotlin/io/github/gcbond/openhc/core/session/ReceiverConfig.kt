@@ -1,9 +1,13 @@
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.auth.HiCarAuthConfig
+import io.github.gcbond.openhc.core.auth.PhoneMirror
 import io.github.gcbond.openhc.core.auth.TrustStore
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
+import io.github.gcbond.openhc.core.dmsdp.IndependentArea
+import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.core.dmsdp.MirrorConfig
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioCodec
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioTransport
 import io.github.gcbond.openhc.core.dmsdp.audio.MicProfile
@@ -82,6 +86,10 @@ class ReceiverConfig(
      * 订阅手机数据（媒体、导航、手机状态等，见 [SessionEvent.PhoneData]）；null（默认）表示不订阅、不回数据通道的握手。
      */
     val phoneData: DmsdpConfig.PhoneData? = null,
+    /** 请求手机镜像。实际是否选中见 [SessionEvent.MirrorChanged]。 */
+    val mirror: Boolean = false,
+    /** 只在手机接受镜像后用于协商独立投屏的画布。 */
+    val independentLayout: IndependentLayout = IndependentLayout.STANDARD,
 ) {
     /** 本机 deviceId（64 位大写十六进制）：认证里的本机身份、设备会话里的本机标识都用它。 */
     val deviceId: String = NearbySession.deviceId(identity.host, bluetoothAddress)
@@ -96,6 +104,7 @@ class ReceiverConfig(
         require(authEnvelopeVersion.isNotEmpty()) { "authEnvelopeVersion 不能为空" }
         require(dayNight in DAY_NIGHT_VALUES) { "dayNight 只能是 day / night / pending，实际 $dayNight" }
         // 各层配置在会话途中才创建；这里先用同样的参数试建一遍，把配置错误提前到启动时。
+        if (mirror) require(display.width in 1..65535 && display.height in 1..65535) { "镜像画布宽高必须在 1..65535 内" }
         authConfig()
         dmsdpConfig(phoneIp = localIp)
         hisightConfig()
@@ -108,17 +117,21 @@ class ReceiverConfig(
     fun carInfo(): ByteArray = NearbySession.carInfo(identity.host, bluetoothAddress, localIp, controlPort)
 
     internal fun authConfig(): HiCarAuthConfig =
-        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pin)
+        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pin, mirror = mirror)
 
-    internal fun dmsdpConfig(phoneIp: String, phoneVersion: String? = null): DmsdpConfig = DmsdpConfig(
+    internal fun dmsdpConfig(
+        phoneIp: String,
+        phoneVersion: String? = null,
+        negotiatedMirror: MirrorConfig? = null,
+    ): DmsdpConfig = DmsdpConfig(
         host = identity.host,
         deviceId = deviceId,
         bluetoothMac = bluetoothText,
         localIp = localIp,
         phoneIp = phoneIp,
         display = DmsdpConfig.Display(
-            width = display.width,
-            height = display.height,
+            width = negotiatedMirror?.canvasWidth ?: display.width,
+            height = negotiatedMirror?.canvasHeight ?: display.height,
             density = display.density,
             dpi = display.dpi,
             fps = display.fps,
@@ -130,14 +143,15 @@ class ReceiverConfig(
         virtualModem = if (mic != null && audio != null) DmsdpConfig.VirtualModem() else null,
         phoneData = phoneData,
         phoneVersion = phoneVersion,
+        mirror = negotiatedMirror,
     )
 
     /** 投屏能力：屏幕和允许的编码尺寸都取画布尺寸（编码尺寸不超过画布）。 */
-    internal fun hisightConfig(): HiSightConfig = HiSightConfig(
-        screenWidth = display.width,
-        screenHeight = display.height,
-        videoWidth = display.width,
-        videoHeight = display.height,
+    internal fun hisightConfig(negotiatedMirror: MirrorConfig? = null): HiSightConfig = HiSightConfig(
+        screenWidth = negotiatedMirror?.canvasWidth ?: display.width,
+        screenHeight = negotiatedMirror?.canvasHeight ?: display.height,
+        videoWidth = negotiatedMirror?.canvasWidth ?: display.width,
+        videoHeight = negotiatedMirror?.canvasHeight ?: display.height,
         fps = display.fps,
         dpi = display.dpi,
         gop = display.gop,
@@ -230,6 +244,11 @@ class DisplaySettings(
     val gop: Int? = null,
     /** 目标码率，bit/s；null 表示不声明。 */
     val bitrate: Int? = null,
+    /** 独立应用可用区域，含分辨率缩放。普通 HiCar 和手机镜像仍使用原始显示参数。 */
+    val independentArea: IndependentArea? = null,
 ) {
+    internal fun mirrorConfig(phone: PhoneMirror?, independentLayout: IndependentLayout): MirrorConfig? =
+        phone?.let { MirrorConfig(width, height, it.width, it.height, independentLayout, independentArea) }
+
     override fun toString() = "DisplaySettings(${width}x$height@$fps, dpi=$dpi, density=$density)"
 }
