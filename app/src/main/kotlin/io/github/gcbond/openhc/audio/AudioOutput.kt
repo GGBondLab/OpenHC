@@ -68,7 +68,7 @@ internal class AudioOutput(
     private var lastControlAudioAt = Long.MIN_VALUE / 2
 
     /** 手机报的通话状态。挂断后手机还可能继续往通话那一路送数据，见 [handleCallPhase]。 */
-    private var callPhase = PhoneCallPhase.IDLE
+    private val callAudio = CallAudioGate()
 
     /** 挂断后忽略掉的通话/铃声包数（只为日志）。 */
     private var droppedCallPackets = 0L
@@ -78,12 +78,10 @@ internal class AudioOutput(
      * 音轨，车机会一直当成还在通话，媒体和导航都被压掉（日志里挂断 5 分钟后通话音轨还在放）。
      */
     private fun handleCallPhase(phase: PhoneCallPhase?) {
-        callPhase = phase ?: callPhase
-        if (phase != PhoneCallPhase.IDLE) {
-            droppedCallPackets = 0L
-            return
-        }
         val stale = synchronized(lock) {
+            callAudio.phaseChanged(phase ?: return)
+            droppedCallPackets = 0L
+            if (phase != PhoneCallPhase.IDLE) return
             val matched = streams.entries.filter {
                 it.value.key.route == AudioRoute.CALL || it.value.key.route == AudioRoute.RINGTONE
             }
@@ -155,6 +153,7 @@ internal class AudioOutput(
         Log.i(TAG, "[$attemptId] $event")
         capture()?.onEvent(event)
         when (event) {
+            is AudioEvent.Requested -> synchronized(lock) { callAudio.requested(event.stream) }
             is AudioEvent.PhoneFocus -> onPhoneFocus(event.message)
             is AudioEvent.PhoneCallState -> {
                 val phase = when (event.phase) {
@@ -168,7 +167,7 @@ internal class AudioOutput(
                     focusController()?.callStateChanged(phase)
                 }
             }
-            is AudioEvent.PhoneVoiceState -> focusController()?.assistantStateChanged(event.active)
+            is AudioEvent.PhoneVoiceState -> focusController()?.assistantStateChanged(event.active, voiceIsSeparate())
             is AudioEvent.StreamRouted ->
                 if (event.unknownUsage) Log.w(TAG, "[$attemptId] SSRC ${event.ssrc} 带的用途 ${event.usage} 不认识，按媒体放")
             is AudioEvent.CodecVerdict -> onVerdict(event)
@@ -187,7 +186,10 @@ internal class AudioOutput(
                     if (since > CONTROL_AUDIO_ACTIVE_MS) synchronized(lock) { focus }?.dataSessionEnded()
                 }
             }
-            is AudioEvent.PeerClosed -> stopSession(event.stream.dataSessionId, "数据连接断开")
+            is AudioEvent.PeerClosed -> {
+                synchronized(lock) { callAudio.closed(event.stream) }
+                stopSession(event.stream.dataSessionId, "数据连接断开")
+            }
             else -> Unit
         }
     }
@@ -215,9 +217,7 @@ internal class AudioOutput(
                 return
             }
             // 挂断后手机还可能继续往通话/铃声那一路送数据：不再建播放器，免得车机一直当成在通话。
-            if (callPhase == PhoneCallPhase.IDLE &&
-                (packet.route == AudioRoute.CALL || packet.route == AudioRoute.RINGTONE)
-            ) {
+            if (!callAudio.accepts(packet.route, packet.stream)) {
                 droppedCallPackets++
                 if (droppedCallPackets == 1L) {
                     Log.i(TAG, "[$attemptId] 挂断后${packet.route.label}那一路还在送数据，不再播放")
@@ -300,6 +300,17 @@ internal class AudioOutput(
         override fun onMediaFocus(held: Boolean) {
             mediaFocusChanged(held)
         }
+    }
+
+    /**
+     * 手机有没有把语音助手（提示与语音）单独分流成一路。
+     *
+     * 分流时回答在独立的一路上，压低媒体那一路（音乐）才能听清；不分流时提示音、音乐、回答全混在媒体一路，
+     * 压低媒体等于把回答自己也压到 30%——实测鸿蒙 NEXT 和 4.2 都不分流，表现就是「助手回答声音很小、
+     * 但点击的提示音正常」。所以只有看到真的建出过「提示与语音」的播放器，才算分流。
+     */
+    private fun voiceIsSeparate(): Boolean = synchronized(lock) {
+        streams.values.any { it.usage == AudioUsage.ASSISTANT }
     }
 
     /**

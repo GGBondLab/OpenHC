@@ -23,6 +23,14 @@ enum class DmsdpChannel {
 
     /** 麦克风数据 TCP：手机连车机在麦克风 SETUP 的 200 里给的 server_port；车机发、手机收。 */
     MIC,
+
+    /** 虚拟 Modem 通话下行 UDP。 */
+    VIRMODEM_SPEAKER,
+
+    /** 虚拟 Modem 通话上行 UDP。 */
+    VIRMODEM_MIC,
+    /** 手机数据 TCP（见 [PhoneDataChannel]）：车机从先绑好的本机端口去连手机在管理消息 cmdId 5 里给的端口；手机发、车机收。 */
+    PHONE_DATA,
 }
 
 /** 保活方式：由手机在加密选择请求里最终决定。 */
@@ -94,7 +102,7 @@ sealed class DmsdpAction : DmsdpOutput {
 
     /**
      * 为手机的麦克风 SETUP 在本机地址上开一个 TCP 监听（端口由系统分配）。开好后调 [DmsdpSession.micListenerReady]
-     * （本类随即回 SETUP 的 200），开不了调 [DmsdpSession.micListenerFailed]。手机连上的连接是 [DmsdpChannel.MIC]，
+     * ，开不了调 [DmsdpSession.micListenerFailed]。对应通道为 [DmsdpChannel.MIC]，
      * 之后经 [DmsdpSession.sendMicAudio] 往上写声音。
      */
     object OpenMicListener : DmsdpAction() {
@@ -104,6 +112,59 @@ sealed class DmsdpAction : DmsdpOutput {
     /** 关掉当前麦克风数据会话的监听和连接（会话已拆除、被替换或连接已断）。 */
     object CloseMicTransport : DmsdpAction() {
         override fun toString() = "CloseMicTransport"
+    }
+
+    /**
+     * 为虚拟 Modem 的扬声器数据会话绑定 UDP 端口。成功后调
+     * [DmsdpSession.virtualModemSpeakersReady]（本类随即发 SETUP），开不了调
+     * [DmsdpSession.virtualModemSpeakersFailed]。对应通道为 [DmsdpChannel.VIRMODEM_SPEAKER]。
+     */
+    object OpenVirtualModemSpeakers : DmsdpAction() {
+        override fun toString() = "OpenVirtualModemSpeakers"
+    }
+
+    /** 关掉虚拟 Modem 扬声器的监听和连接。 */
+    object CloseVirtualModemSpeakers : DmsdpAction() {
+        override fun toString() = "CloseVirtualModemSpeakers"
+    }
+
+    /**
+     * 为虚拟 Modem 的麦克风数据会话绑定 UDP 端口。成功后调
+     * [DmsdpSession.virtualModemMicReady]，开不了调
+     * [DmsdpSession.virtualModemMicFailed]。对应通道为 [DmsdpChannel.VIRMODEM_MIC]。
+     */
+    object OpenVirtualModemMic : DmsdpAction() {
+        override fun toString() = "OpenVirtualModemMic"
+    }
+
+    /** 关掉虚拟 Modem 麦克风的监听和连接。 */
+    object CloseVirtualModemMic : DmsdpAction() {
+        override fun toString() = "CloseVirtualModemMic"
+    }
+
+    /**
+     * 经虚拟 Modem 麦克风的 UDP socket 往 [host]:[port] 发一个数据报（通话上行，已是完整的线上字节）。
+     * 端口是手机在 SETUP 的 `client_port` 里给的。
+     */
+    class SendVirtualModemMic(val host: String, val port: Int, val bytes: ByteArray) : DmsdpAction() {
+        override fun toString() = "SendVirtualModemMic($host:$port, ${bytes.size} 字节)"
+    }
+
+    /**
+     * 手机数据连接第一步：在本机地址（[DmsdpConfig.localIp]）上绑一个 TCP socket，端口由系统分配，先不连。
+     * 绑好调 [DmsdpSession.phoneDataBound]（本类随即把端口告诉手机，再要求 [ConnectPhoneData]），绑不上调
+     * [DmsdpSession.phoneDataFailed]。之前的数据连接已经先要求关掉了。
+     */
+    object BindPhoneData : DmsdpAction() {
+        override fun toString() = "BindPhoneData"
+    }
+
+    /**
+     * 手机数据连接第二步：用 [BindPhoneData] 绑好的 socket 连「手机 IP : [port]」。连上调 [DmsdpSession.onConnected]
+     * （[DmsdpChannel.PHONE_DATA]），连不上调 [DmsdpSession.phoneDataFailed]。
+     */
+    class ConnectPhoneData(val port: Int) : DmsdpAction() {
+        override fun toString() = "ConnectPhoneData($port)"
     }
 }
 
@@ -213,11 +274,21 @@ sealed class DmsdpEvent : DmsdpOutput {
     }
 
     /**
+     * 已应答手机的虚拟调制解调器能力询问（设备消息 module 1 / type 523）：[reply] 是发出去的那段 JSON。
+     * 手机据此决定通话音频留在自己身上还是交给车机，见 [VirtualModemMessages]。
+     */
+    class VirtualModemCapabilityAnswered(val reply: ByteArray) : DmsdpEvent() {
+        override fun toString() = "VirtualModemCapabilityAnswered(${reply.size} 字节)"
+    }
+
+    /**
      * 本层不处理的设备消息（module/type 组合），原样交出，没有应答。例如镜像相关的 module 1 / type 546，
      * 以及没开文件分享时的 module 1 / type 17。要回复时用 [DmsdpSession.sendDeviceData]。
      */
     class UnhandledDeviceData(val module: Long, val type: Int, val data: ByteArray) : DmsdpEvent() {
-        override fun toString() = "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节：${preview(data)})"
+        override fun toString() = if (type in setOf(503, 514, 515, 517, 544)) {
+            "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节)"
+        } else "UnhandledDeviceData(module=$module, type=$type, ${data.size} 字节：${preview(data)})"
 
         private companion object {
             const val PREVIEW_BYTES = 160
@@ -261,6 +332,41 @@ sealed class DmsdpEvent : DmsdpOutput {
     /** 音频部分的诊断（例如音频回调抛了异常），不影响设备会话。 */
     class AudioNote(val message: String) : DmsdpEvent() {
         override fun toString() = "AudioNote($message)"
+    }
+
+    /** 手机触发了虚拟 Modem 的通话音频数据会话（[serviceType] 9 是麦克风、10 是扬声器）。 */
+    class VirtualModemSessionRequested(val dataSessionId: String, val serviceType: String) : DmsdpEvent() {
+        override fun toString() = "VirtualModemSessionRequested($dataSessionId, serviceType=$serviceType)"
+    }
+
+    /** 虚拟 Modem 的通话音频数据会话已建立（手机连上了数据端口）。 */
+    class VirtualModemSessionEstablished(val dataSessionId: String, val serviceType: String) : DmsdpEvent() {
+        override fun toString() = "VirtualModemSessionEstablished($dataSessionId, serviceType=$serviceType)"
+    }
+
+    /** 虚拟 Modem 的通话音频数据会话已拆除（[reason] 是一句话原因）。 */
+    class VirtualModemSessionTornDown(val dataSessionId: String, val reason: String) : DmsdpEvent() {
+        override fun toString() = "VirtualModemSessionTornDown($dataSessionId, $reason)"
+    }
+
+    // ---------- 手机数据通道 ----------
+
+    /** 手机对订阅的应答：各类数据给不给（键是手机用的类别名，例如 MEDIA、NAVIGATION）。 */
+    class PhoneDataSubscription(val granted: Map<String, Boolean>) : DmsdpEvent() {
+        override fun toString() = "PhoneDataSubscription(${granted.entries.joinToString { "${it.key}=${it.value}" }})"
+    }
+
+    /**
+     * 手机推来的一条数据：[type] 是数据类型（515 媒体、517 导航、544 手机状态等），[json] 是 UTF-8 JSON 明文，
+     * 可能含歌名、路名等用户内容。toString 不输出正文。
+     */
+    class PhoneData(val type: Int, val json: ByteArray) : DmsdpEvent() {
+        override fun toString() = "PhoneData($type, ${json.size} 字节)"
+    }
+
+    /** 数据通道的过程说明（握手到哪一步、连接断开、解不开等），不含数据正文，不影响会话。 */
+    class PhoneDataNote(val message: String, val reset: Boolean = false) : DmsdpEvent() {
+        override fun toString() = "PhoneDataNote($message)"
     }
 
     // ---------- 文件分享 ----------

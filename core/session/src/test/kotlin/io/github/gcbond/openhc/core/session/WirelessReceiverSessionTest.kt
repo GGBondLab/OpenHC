@@ -81,7 +81,10 @@ class WirelessReceiverSessionTest {
                 is SessionAction.Close -> "close ${names[c.id] ?: c.id}"
                 is SessionAction.OpenUdp -> "udp ${c.localHost} -> ${c.remoteHost}:${c.remotePort}"
                 is SessionAction.BindUdp -> "bind-udp ${c.channel} ${c.localHost}:${c.localPort}"
+                is SessionAction.BindTcp -> "bind-tcp ${c.channel} ${c.localHost}"
+                is SessionAction.ConnectBound -> "connect-bound ${c.channel} ${c.host}:${c.port}"
                 is SessionAction.SendDatagram -> "datagram ${c.bytes.text()}"
+                is SessionAction.SendDatagramTo -> "datagram-to ${c.host}:${c.port} ${c.bytes.text()}"
                 is SessionEvent.Diagnostic -> "diag"
                 is SessionEvent -> "event $c"
             }

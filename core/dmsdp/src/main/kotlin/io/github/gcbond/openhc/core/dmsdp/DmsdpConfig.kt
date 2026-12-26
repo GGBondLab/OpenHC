@@ -40,8 +40,20 @@ class DmsdpConfig(
      * 有交集就回这条 102，按「显示在前、这里的顺序在后」逐条回。
      */
     val additionalServices: List<Service> = emptyList(),
+    /**
+     * 虚拟 Modem 的通话音频服务（服务类型 256 麦克风、512 扬声器）；null（默认）表示不声明。
+     *
+     * 两种通话服务需成对声明。声明后手机在打电话时才把通话的上下行音频当作数据会话发过来，媒体音频仍走
+     * 2 和 4。这里只是「声明能力」，不参与媒体音频的编解码协商。
+     */
+    val virtualModem: VirtualModem? = null,
     /** 文件分享；null（默认）表示不处理，管理消息原样以 [DmsdpEvent.UnhandledDeviceData] 交出。 */
     val fileShare: FileShare? = null,
+    /**
+     * 手机数据通道（媒体、导航、手机状态等结构化数据，见 [PhoneDataChannel]）；null（默认）表示不处理，
+     * 不回数据通道的握手，相关管理消息原样以 [DmsdpEvent.UnhandledDeviceData] 交出。
+     */
+    val phoneData: PhoneData? = null,
     /** OPTIONS 里是否声明支持 UDP 保活（`UdpKA: 1`）。最终用哪种由手机选。 */
     val advertiseUdpKeepAlive: Boolean = true,
     /**
@@ -67,11 +79,12 @@ class DmsdpConfig(
         display?.let { ids += DISPLAY_SERVICE_ID }
         speaker?.let { ids += SPEAKER_SERVICE_ID }
         mic?.let { ids += MIC_SERVICE_ID }
+        virtualModem?.let { ids += VIRMODEM_MIC_SERVICE_ID; ids += VIRMODEM_SPEAKER_SERVICE_ID }
         for (service in additionalServices) require(ids.add(service.serviceId)) { "服务 ID 重复: ${service.serviceId}" }
     }
 
     override fun toString() = "DmsdpConfig(display=${display != null}, speaker=$speaker, mic=$mic, 其他服务 ${additionalServices.size} 个, " +
-        "文件分享=${fileShare != null})"
+        "文件分享=${fileShare != null}, 手机数据=${phoneData?.subscribeMask})"
 
     /**
      * 显示服务（服务类型 8）。尺寸会出现在两处：本机设备信息 101 的属性（屏幕 1012/1013、码流 1005/1006、
@@ -183,6 +196,16 @@ class DmsdpConfig(
         override fun toString() = "Mic(${profile ?: "不声明能力"})"
     }
 
+    /**
+     * 虚拟 Modem 的通话音频服务，成对声明：服务类型 256（麦克风，车上行）与 512（扬声器，车下行）。
+     *
+     * 属性照媒体麦克风/扬声器的形状给（2005、2004、2003 空串），不挂 2102：通话音频的编解码由手机侧虚拟 Modem
+     * 自己决定，不经过这里的能力协商。两条服务只作为「车机有通话音频通道」的标记。
+     */
+    class VirtualModem {
+        override fun toString() = "VirtualModem(256+512)"
+    }
+
     /** 文件分享的本机时限（不是手机协议规定的时间）。 */
     class FileShare(
         /** 收到文件请求后等用户确认的时间，超时回拒绝。 */
@@ -192,6 +215,19 @@ class DmsdpConfig(
     ) {
         init {
             require(offerTimeoutMillis > 0 && idleTimeoutMillis > 0) { "文件分享时限必须为正" }
+        }
+    }
+
+    /** 手机数据通道。 */
+    class PhoneData(
+        /** 订阅掩码：1 媒体、2 通话、4 导航、8 日历、16 天气、32 智能、64 IoT、128 手机状态，可以相加。 */
+        val subscribeMask: Int,
+        /** 本机限制（不是协议规定）：数据连接上一帧载荷的最大长度。媒体数据带应用图标和封面，会到几百 KB。 */
+        val maxFrameBytes: Int = 2 * 1024 * 1024,
+    ) {
+        init {
+            require(subscribeMask in setOf(1, 4, 5)) { "订阅掩码超出范围" }
+            require(maxFrameBytes in 1024..8388608) { "单帧上限太小" }
         }
     }
 
@@ -206,6 +242,16 @@ class DmsdpConfig(
         /** 麦克风在服务声明（102、104 掩码）和数据会话消息里的服务类型号（两处相同）。 */
         const val SERVICE_TYPE_MIC = 2
         const val MIC_SERVICE_ID = "mic1"
+
+        /**
+         * 虚拟 Modem 麦克风的声明类型号，独立于媒体的 2 和 4。
+         */
+        const val SERVICE_TYPE_VIRMODEM_MIC = 256
+        const val VIRMODEM_MIC_SERVICE_ID = "virmodemmic1"
+
+        /** 虚拟 Modem 扬声器的服务类型号，与 [SERVICE_TYPE_VIRMODEM_MIC] 成对出现。 */
+        const val SERVICE_TYPE_VIRMODEM_SPEAKER = 512
+        const val VIRMODEM_SPEAKER_SERVICE_ID = "virmodemspeaker1"
 
         /**
          * 扬声器服务属性 2102 的值：一段 JSON 文本，作为字符串放进属性。键名和顺序照实测接受的形状，不要改：
@@ -231,6 +277,8 @@ class DmsdpConfig(
          * 播报前后发分流焦点消息）；策略串 `8:4096:1` 照实测能分流的取值，改了手机就不再按这个方式分。
          */
         const val MULTI_BUS_EXTEND_INFO = "{\"MultiAudioBusCap\":\"true\",\"MultiAudioBusPolicy\":\"8:4096:1\"}"
+
+
         private val MAC = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
     }
 }

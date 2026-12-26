@@ -42,6 +42,14 @@ enum class SessionChannel(val label: String) {
 
     /** 麦克风数据 TCP：手机连车机为麦克风 SETUP 开的端口；车机往上写声音。 */
     MIC("麦克风数据连接"),
+
+    /** 虚拟 Modem 通话下行 UDP。 */
+    VIRMODEM_SPEAKER("通话下行连接"),
+
+    /** 虚拟 Modem 通话上行 UDP。 */
+    VIRMODEM_MIC("通话上行连接"),
+    /** 手机数据 TCP：车机从先绑好的本机端口去连手机给的端口；手机推媒体、导航等数据。 */
+    PHONE_DATA("手机数据连接"),
 }
 
 /** 出事件或出错的那一层。 */
@@ -76,6 +84,19 @@ sealed class SessionAction : SessionOutput {
     /** 主动连接 [host]:[port] 作为连接 [id]：连上调 [SessionLogic.onConnected]，连不上调 [SessionLogic.onIoError]。 */
     class Connect(override val id: Int, val channel: SessionChannel, val host: String, val port: Int) : SessionAction() {
         override fun toString() = "Connect($id, ${channel.name}, $host:$port)"
+    }
+
+    /**
+     * 在 [localHost] 上绑一个 TCP socket 作为连接 [id]（端口由系统分配），先不连：绑好调 [SessionLogic.onListening]
+     * 交回端口，之后用 [ConnectBound] 从这个端口去连；绑不上调 [SessionLogic.onIoError]。
+     */
+    class BindTcp(override val id: Int, val channel: SessionChannel, val localHost: String) : SessionAction() {
+        override fun toString() = "BindTcp($id, ${channel.name}, $localHost)"
+    }
+
+    /** 用 [BindTcp] 绑好的连接 [id] 去连 [host]:[port]：连上调 [SessionLogic.onConnected]，连不上调 [SessionLogic.onIoError]。 */
+    class ConnectBound(override val id: Int, val channel: SessionChannel, val host: String, val port: Int) : SessionAction() {
+        override fun toString() = "ConnectBound($id, ${channel.name}, $host:$port)"
     }
 
     /** 把 [bytes] 原样写到连接 [id]（已是完整的线上字节，不要修改数组）。写失败调 [SessionLogic.onIoError]。 */
@@ -119,6 +140,19 @@ sealed class SessionAction : SessionOutput {
     /** 经 UDP socket [id] 发一个数据报（已是完整的线上字节）。 */
     class SendDatagram(override val id: Int, val bytes: ByteArray) : SessionAction() {
         override fun toString() = "SendDatagram($id, ${bytes.size} 字节)"
+    }
+
+    /**
+     * 经没 connect 的 UDP socket [id] 往 [host]:[port] 发一个数据报（通话上行：socket 是 bind 出来的监听口，
+     * 目标地址由手机的 SETUP 给出，逐包指定）。
+     */
+    class SendDatagramTo(
+        override val id: Int,
+        val host: String,
+        val port: Int,
+        val bytes: ByteArray,
+    ) : SessionAction() {
+        override fun toString() = "SendDatagramTo($id, $host:$port, ${bytes.size} 字节)"
     }
 }
 
@@ -204,6 +238,19 @@ sealed class SessionEvent : SessionOutput {
      */
     object ProjectionPaused : SessionEvent() {
         override fun toString() = "ProjectionPaused"
+    }
+
+    /**
+     * 手机经数据通道推来的一条数据（需要打开 [ReceiverConfig.phoneData]）：[type] 是数据类型（515 媒体、517 导航、
+     * 503 导航焦点、514 订阅应答），[json] 是 UTF-8 JSON 明文，可能含歌名、路名等用户内容。toString 不输出正文。
+     */
+    class PhoneData(
+        val type: Int,
+        val json: ByteArray,
+        val granted: Map<String, Boolean> = emptyMap(),
+        val reset: Boolean = false,
+    ) : SessionEvent() {
+        override fun toString() = "PhoneData($type, ${json.size} 字节)"
     }
 
     /** 不影响会话继续的信息：各层没处理的消息、被丢弃的数据、被忽略的请求等。[message] 可以直接写日志。 */

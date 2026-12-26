@@ -23,5 +23,6 @@
 | 来源 | 版本 | 许可 | 移植到 |
 |---|---|---|---|
 | OpenHarmony security_device_auth（deviceauth_lite） | OpenHarmony-v4.0-Release，提交 d7f9169 | Apache-2.0，原文见 [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt) | `core/auth`：`HcError.kt`、`KotlinAccessoryAuthenticator.kt`、`hichain/HiChainMessages.kt`、`hichain/KeyAgreement.kt`（改写为 Kotlin，文件头保留原版权与许可声明并注明改动） |
+| [LinkeZhang/OpenHC](https://github.com/LinkeZhang/OpenHC)（作者 LinkeZhang） | [4ff30bd](https://github.com/LinkeZhang/OpenHC/commit/4ff30bd28f0cc439ddfbdae02f48aa8de7e8b9a8), [bb700f9](https://github.com/LinkeZhang/OpenHC/commit/bb700f976895ccea92f1bdbe88ca927b057b185e), [39f0df4](https://github.com/LinkeZhang/OpenHC/commit/39f0df43fc242d99263b470881eebad401eed655) | GPL-3.0，见 [LICENSE](../LICENSE) | 选取无线麦克风、小艺音频焦点与旧版安卓音量处理、虚拟 Modem 通话及相关测试。按本项目会话接口改写，增加权限、UDP 端口和资源释放检查。 |
 
 以后移植宽松许可的代码时，在上表登记来源、版本、许可，并在移植后的文件头保留原版权与许可声明、注明改动。

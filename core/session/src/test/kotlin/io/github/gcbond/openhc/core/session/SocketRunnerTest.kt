@@ -183,6 +183,43 @@ class SocketRunnerTest {
     }
 
     @Test
+    fun bindsFirstThenConnectsFromThatPort() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { phone ->
+            val session = ScriptedSession()
+            val bound = Box<Int>()
+            session.onStart = { listOf(SessionAction.BindTcp(1, SessionChannel.PHONE_DATA, "127.0.0.1")) }
+            session.onListen = { id, p ->
+                bound.set(p)
+                listOf(SessionAction.ConnectBound(id, SessionChannel.PHONE_DATA, "127.0.0.1", phone.localPort))
+            }
+            session.onBytes = { id, data -> listOf(SessionAction.Write(id, data)) }
+            val runner = runner(session)
+            phone.accept().use { peer ->
+                // 手机看到的来源端口就是先告诉它的那个。
+                assertEquals(bound.get(), peer.port)
+                peer.getOutputStream().write("ping".bytes())
+                assertEquals("ping", peer.getInputStream().readExactly(4))
+            }
+            runner.close()
+            assertTrue(runner.isTerminated)
+            assertEquals(listOf("start", "listening 1", "connected 1", "data 1"), session.calls.take(4))
+        }
+        assertNoThreadsLeft()
+    }
+
+    @Test
+    fun aBoundSocketThatCannotConnectIsReported() {
+        val closedPort = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val session = ScriptedSession()
+        session.onStart = { listOf(SessionAction.BindTcp(1, SessionChannel.PHONE_DATA, "127.0.0.1")) }
+        session.onListen = { id, _ -> listOf(SessionAction.ConnectBound(id, SessionChannel.PHONE_DATA, "127.0.0.1", closedPort)) }
+        val runner = runner(session)
+        assertTrue(runner.awaitTermination(5_000))
+        assertEquals(listOf("start", "listening 1", "error 1"), session.calls)
+        assertNoThreadsLeft()
+    }
+
+    @Test
     fun udpSendsAndReceivesDatagrams() {
         DatagramSocket(InetSocketAddress("127.0.0.1", 0)).use { phone ->
             phone.soTimeout = 5_000

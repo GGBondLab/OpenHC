@@ -2,6 +2,13 @@
 
 ## 未发布
 
+- 手动开始无线连接时尝试回连最近的手机，经典蓝牙尚未连上也可以尝试，失败后仍可扫码（USTHzhanglu，#230）。
+- 挂断后关闭通话和铃声音轨，防止迟到的音频包让车机持续静音，并在焦点恢复时通知手机继续播放（USTHzhanglu，#229）。
+- 新增自动主题，有线和无线投屏都可同步车机昼夜状态。升级后保留手动选择的深浅色（USTHzhanglu，#228）。
+
+- 移植 LinkeZhang 的无线麦克风（[4ff30bd](https://github.com/LinkeZhang/OpenHC/commit/4ff30bd28f0cc439ddfbdae02f48aa8de7e8b9a8)）、小艺音量修复（[bb700f9](https://github.com/LinkeZhang/OpenHC/commit/bb700f976895ccea92f1bdbe88ca927b057b185e)、[39f0df4](https://github.com/LinkeZhang/OpenHC/commit/39f0df43fc242d99263b470881eebad401eed655)）和虚拟 Modem 通话音频（[39f0df4](https://github.com/LinkeZhang/OpenHC/commit/39f0df43fc242d99263b470881eebad401eed655)）。
+- 「设置 → 手机信息」新增媒体和导航两个独立开关，默认关闭，下次连接时请求手机授权。
+
 - 开机连接可选自动、优先有线、优先无线。关闭无线自动连接时仍会等插线（nxcare，#150）。
 - 自动分辨率按可用窗口和投屏区域计算，切换分屏后重新测量（USTHzhanglu，#177）。
 - 导航增益可单独调节，默认关闭，下次连接生效（USTHzhanglu，#185）。

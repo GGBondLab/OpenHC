@@ -1,5 +1,7 @@
 package io.github.gcbond.openhc.wireless
 
+import android.Manifest
+import io.github.gcbond.openhc.settings.AudioPreferences
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.content.ActivityNotFoundException
@@ -47,11 +49,15 @@ internal class WirelessStartFlow(
             !granted(WirelessPermissions.POST_NOTIFICATIONS)
         // 广播权限被拒过也照样再问（系统拒绝两次后自己就不再弹框）：没有它就不能自动回连。
         val askAdvertise = wirelessPrefs.autoReconnect && WirelessPermissions.advertise(sdk).any { !granted(it) }
-        if (missing.isEmpty() && !askNotifications && !askAdvertise) {
+        // 手动连接才申请可选录音权限，与有线共用首次询问标记。拒绝不影响投屏。
+        val audio = AudioPreferences(activity)
+        val askMic = audio.micEnabled && !audio.micPermissionAsked && !granted(Manifest.permission.RECORD_AUDIO)
+        if (missing.isEmpty() && !askNotifications && !askAdvertise && !askMic) {
             controller().start()
             return
         }
         if (askNotifications) settings.notificationPermissionAsked = true
+        if (askMic) audio.micPermissionAsked = true
         val request = if (missing.isEmpty()) {
             (if (askAdvertise) WirelessPermissions.advertise(sdk) else emptyList()) +
                 (if (askNotifications) listOf(WirelessPermissions.POST_NOTIFICATIONS) else emptyList())
@@ -60,7 +66,7 @@ internal class WirelessStartFlow(
         }
         Log.i(TAG, "申请权限：${request.joinToString()}")
         try {
-            launcher.launch(request.toTypedArray())
+            launcher.launch((if (askMic) request + Manifest.permission.RECORD_AUDIO else request).toTypedArray())
         } catch (e: ActivityNotFoundException) {
             controller().reportBlocked(WirelessNotice.StartFailed("系统没有权限申请页"))
         }

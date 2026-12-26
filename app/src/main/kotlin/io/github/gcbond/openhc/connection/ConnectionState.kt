@@ -296,7 +296,7 @@ object ConnectionReducer {
                 firstFrame = true,
                 video = event.video?.let(VideoInfo::of) ?: state.video,
             )
-            is SessionEvent.Diagnostic -> state
+            is SessionEvent.Diagnostic, is SessionEvent.PhoneData -> state
             // 回车机桌面由界面层处理（CarHome），连接状态不变。
             SessionEvent.ProjectionPaused -> state
             is SessionEvent.Ended -> stopping(state)

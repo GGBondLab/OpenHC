@@ -195,6 +195,8 @@ internal class DesktopApp(private val options: DesktopOptions, private val out: 
             is SessionEvent.DeviceSessionReady -> log("设备会话已加密，保活方式：${event.keepAlive}")
             is SessionEvent.ProjectionRequested -> log("手机通告了投屏端口 ${event.port}，开始连接投屏")
             SessionEvent.ProjectionPaused -> log("手机暂停了投屏（投屏界面上点了「车机」图标）")
+            // 桌面工具不订阅手机数据，不会收到。
+            is SessionEvent.PhoneData -> log("手机数据：类型 ${event.type}，${event.json.size} 字节")
             is SessionEvent.VideoNegotiated ->
                 log("投屏参数：${event.video.width}x${event.video.height} @ ${event.video.fps} fps")
             SessionEvent.PlayAccepted -> {

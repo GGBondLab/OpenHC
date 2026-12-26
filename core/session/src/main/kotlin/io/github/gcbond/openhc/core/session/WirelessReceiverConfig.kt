@@ -5,6 +5,7 @@ import io.github.gcbond.openhc.core.auth.PinCodes
 import io.github.gcbond.openhc.core.auth.TrustStore
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
+import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.PairingQrCode
 import java.security.SecureRandom
@@ -48,6 +49,13 @@ class WirelessReceiverConfig(
     val timeouts: WirelessTimeouts = WirelessTimeouts(),
     /** WiFi 阶段是否声明扬声器，规则与有线的 [ReceiverConfig.audio] 相同；null（默认）不声明。 */
     val audio: AudioSettings? = null,
+    /**
+     * WiFi 阶段是否声明麦克风，规则与有线的 [ReceiverConfig.mic] 相同；null（默认）不声明。
+     * 不声明时手机只拿到 display/speaker 两个服务，通话声音留在手机上（不走 DMSDP）。
+     */
+    val mic: MicSettings? = null,
+    /** WiFi 阶段是否订阅手机数据，规则与有线的 [ReceiverConfig.phoneData] 相同；null（默认）不订阅。 */
+    val phoneData: DmsdpConfig.PhoneData? = null,
 ) {
     /** 本机 deviceId（64 位大写十六进制），与有线同一算法。 */
     val deviceId: String
@@ -75,6 +83,7 @@ class WirelessReceiverConfig(
         identity = identity,
         bluetoothAddress = bluetoothAddress,
         localIp = localIp,
+        dayNight = dayNight,
         controlPort = UNUSED_CONTROL_PORT,
         display = display,
         authEnvelopeVersion = authEnvelopeVersion,
@@ -88,6 +97,8 @@ class WirelessReceiverConfig(
         keyInput = keyInput,
         mediaKeyInput = mediaKeyInput,
         audio = audio,
+        mic = mic,
+        phoneData = phoneData,
     )
 
     internal fun authConfig(pinCode: String): HiCarAuthConfig =

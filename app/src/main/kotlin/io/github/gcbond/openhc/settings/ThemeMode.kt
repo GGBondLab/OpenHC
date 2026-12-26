@@ -23,6 +23,9 @@ enum class ThemeMode {
 
     companion object {
         /** 解析设置里存的文本（枚举名）；认不出来按跟随车机。 */
-        fun parse(text: String?): ThemeMode = entries.firstOrNull { it.name == text } ?: AUTO
+        fun parse(text: String?, legacyDark: Boolean? = null): ThemeMode {
+            if (text == null && legacyDark != null) return if (legacyDark) DARK else LIGHT
+            return entries.firstOrNull { it.name == text } ?: AUTO
+        }
     }
 }

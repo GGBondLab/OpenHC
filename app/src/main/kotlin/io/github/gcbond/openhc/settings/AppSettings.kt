@@ -13,6 +13,14 @@ import java.security.SecureRandom
 class AppSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    var shareMedia: Boolean
+        get() = prefs.getBoolean("phone_media", false)
+        set(value) = prefs.edit { putBoolean("phone_media", value) }
+
+    var shareNavigation: Boolean
+        get() = prefs.getBoolean("phone_navigation", false)
+        set(value) = prefs.edit { putBoolean("phone_navigation", value) }
+
     /** 声明给手机的帧率；0 表示按屏幕刷新率。 */
     var fps: Int
         get() = prefs.getInt(KEY_FPS, 0).coerceAtLeast(0)
@@ -67,7 +75,10 @@ class AppSettings(context: Context) {
 
     /** 界面深浅色：默认跟随车机昼夜（[ThemeMode.AUTO]），点过太阳 / 月亮就固定成那一个。 */
     var themeMode: ThemeMode
-        get() = ThemeMode.parse(prefs.getString(KEY_THEME_MODE, null))
+        get() = ThemeMode.parse(
+            prefs.getString(KEY_THEME_MODE, null),
+            if (prefs.contains(KEY_DARK_THEME)) prefs.getBoolean(KEY_DARK_THEME, true) else null,
+        )
         set(value) = prefs.edit { putString(KEY_THEME_MODE, value.name) }
 
     /** 安卓 13 起的通知权限问过一次了（拒绝了也不再追问）。 */
@@ -105,6 +116,7 @@ class AppSettings(context: Context) {
         const val KEY_USB_ATTACH_ACCEPTED = "usb_attach_accepted"
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
+        const val KEY_DARK_THEME = "dark_theme"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PROJECTION_AREA = "projection_area"
         const val KEY_WINDOW_AREA = "window_area"

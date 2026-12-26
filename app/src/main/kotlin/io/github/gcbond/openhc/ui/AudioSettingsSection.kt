@@ -1,5 +1,8 @@
 package io.github.gcbond.openhc.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.gcbond.openhc.audio.MicPermission
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -58,6 +61,13 @@ import kotlin.math.roundToInt
 internal fun AudioSettingsSection() {
     val context = LocalContext.current
     val prefs = remember(context) { AudioPreferences(context) }
+    var microphone by remember { mutableStateOf(prefs.micEnabled) }
+    var granted by remember { mutableStateOf(MicPermission.granted(context)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val askForMic: () -> Unit = {
+        prefs.micPermissionAsked = true
+        permission.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var delay by remember { mutableIntStateOf(prefs.delayMillis) }
     var navigationStream by remember { mutableIntStateOf(prefs.navigationStream) }
@@ -76,6 +86,18 @@ internal fun AudioSettingsSection() {
         ) {
             enabled = it
             prefs.enabled = it
+        }
+        SwitchRow(
+            title = stringResource(R.string.settings_mic_enabled),
+            summary = stringResource(R.string.phone_mic_summary),
+            description = stringResource(R.string.settings_mic_hint),
+            checked = microphone,
+            note = if (microphone && !granted) stringResource(R.string.settings_mic_permission_missing) else null,
+            onNoteClick = if (microphone && !granted) askForMic else null,
+        ) {
+            microphone = it
+            prefs.micEnabled = it
+            if (it && !granted) askForMic()
         }
         val delays = AudioPreferences.DELAY_CHOICES
         ChoiceRow(

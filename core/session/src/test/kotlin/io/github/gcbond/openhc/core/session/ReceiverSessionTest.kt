@@ -80,7 +80,10 @@ class ReceiverSessionTest {
             is SessionAction.Close -> "close ${names[o.id] ?: o.id}"
             is SessionAction.OpenUdp -> "udp ${o.localHost} -> ${o.remoteHost}:${o.remotePort}"
             is SessionAction.BindUdp -> "bind-udp ${o.channel} ${o.localHost}:${o.localPort}"
+            is SessionAction.BindTcp -> "bind-tcp ${o.channel} ${o.localHost}"
+            is SessionAction.ConnectBound -> "connect-bound ${o.channel} ${o.host}:${o.port}"
             is SessionAction.SendDatagram -> "datagram ${o.bytes.text()}"
+            is SessionAction.SendDatagramTo -> "datagram-to ${o.host}:${o.port} ${o.bytes.text()}"
             is SessionEvent.Diagnostic -> "diag"
             is SessionEvent -> "event $o"
         }

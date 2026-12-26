@@ -256,6 +256,17 @@ internal class FakeDmsdp(private val calls: MutableList<String>) : DmsdpLayer {
         calls += "dmsdp.sendAudioFocus(${change.type})"
         return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "focus:${change.type}".bytes()))
     }
+
+    /** 手机数据连接绑好：默认回一条 `data-port:端口`，再要求连手机的 41000。 */
+    override fun phoneDataBound(port: Int): List<DmsdpOutput> {
+        calls += "dmsdp.phoneDataBound($port)"
+        return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "data-port:$port".bytes()), DmsdpAction.ConnectPhoneData(41000))
+    }
+
+    override fun phoneDataFailed(reason: String): List<DmsdpOutput> {
+        calls += "dmsdp.phoneDataFailed"
+        return emptyList()
+    }
 }
 
 /**

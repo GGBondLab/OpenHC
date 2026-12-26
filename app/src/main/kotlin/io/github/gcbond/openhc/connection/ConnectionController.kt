@@ -18,6 +18,7 @@ import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.NearbySession
+import io.github.gcbond.openhc.info.PhoneInfoFeed
 import io.github.gcbond.openhc.core.session.ReceiverConfig
 import io.github.gcbond.openhc.core.session.ReceiverSession
 import io.github.gcbond.openhc.core.session.SessionEvent
@@ -374,6 +375,7 @@ class ConnectionController(context: Context) {
                 mediaKeyInput = MediaKeyPreferences(app).enabled,
                 audio = audio,
                 mic = mic,
+                phoneData = PhoneInfoFeed.options(settings),
             )
         } catch (e: IllegalArgumentException) {
             return block(Notice.StartFailed("配置不合法：${e.message}"))
@@ -423,6 +425,7 @@ class ConnectionController(context: Context) {
         val sink = ForwardingSink()
 
         /** 车机媒体键的去处（[MediaKeys]）：按键在主线程上转进来，投到协议线程上发给手机。 */
+        val phoneInfo = PhoneInfoFeed(config.phoneData)
         val keys = MediaKeys.Target("有线 #$id") { key ->
             if (!tearingDown) runner.submit { MediaKeys.sendNow("有线 #$id", key, session::sendInput) }
         }
@@ -504,6 +507,10 @@ class ConnectionController(context: Context) {
 
     /** 会话事件，在协议线程上。 */
     private fun onProtocolEvent(current: Attempt, event: SessionEvent) {
+        if (event is SessionEvent.PhoneData) {
+            current.phoneInfo.accept(event, current.keys)
+            return
+        }
         if (event is SessionEvent.Diagnostic) Log.d(TAG_SESSION, "[${current.id}] $event") else Log.i(TAG_SESSION, "[${current.id}] $event")
         when (event) {
             // 在协议线程上同步建好解码器：之后的帧也在这个线程上送，保证第一帧到时解码器已经接上。
@@ -669,6 +676,7 @@ class ConnectionController(context: Context) {
         if (current.tearingDown) return
         current.tearingDown = true
         current.inputReady = false
+        current.phoneInfo.close()
         MediaKeys.gone(current.keys)
         // 1. 协议层：链路还在时 TEARDOWN 才发得出去；会话已经结束时立即返回，否则最多阻塞几秒。
         current.runner.close()

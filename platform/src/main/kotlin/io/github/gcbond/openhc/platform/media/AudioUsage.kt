@@ -58,8 +58,9 @@ fun AudioUsage.trackAttributes(): TrackAttributes {
 }
 
 /**
- * 音轨用的 AudioAttributes。提示与语音在安卓 8.0 起用 `USAGE_ASSISTANT`；更低的版本没有它，用
- * `USAGE_ASSISTANCE_SONIFICATION`。
+ * 音轨用的 AudioAttributes。提示与语音在安卓 8.0 起用 `USAGE_ASSISTANT`；更低的版本没有它。
+ *
+ * 旧系统会将提示音映射到系统音量，改用媒体音量，保留语音内容类型。
  */
 fun AudioUsage.attributes(): AudioAttributes {
     val builder = AudioAttributes.Builder()
@@ -71,7 +72,7 @@ fun AudioUsage.attributes(): AudioAttributes {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 AudioAttributes.USAGE_ASSISTANT
             } else {
-                AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+                AudioAttributes.USAGE_MEDIA
             },
         ).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         AudioUsage.CALL -> builder.setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)

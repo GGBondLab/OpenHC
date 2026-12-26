@@ -1,6 +1,7 @@
 package io.github.gcbond.openhc.input
 
 import android.content.Context
+import android.media.MediaMetadata
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -29,6 +30,9 @@ object MediaKeys {
 
     /** 一次连接：[label] 用于日志，[send] 把一个按键投到协议线程上发出（不阻塞，主线程上调用）。 */
     class Target(val label: String, val send: (HiSightInput.Key) -> Unit) {
+        internal var metadata: MediaMetadata? = null
+        internal var status: Int? = null
+        internal var position: Long? = null
         internal var keysReady = false
         internal var mediaFocus = false
         internal var retired = false
@@ -65,6 +69,7 @@ object MediaKeys {
     fun gone(target: Target) {
         main.post {
             target.retired = true
+            target.metadata = null
             target.keysReady = false
             target.mediaFocus = false
             if (this.target !== target) return@post
@@ -164,6 +169,15 @@ object MediaKeys {
         }
     }
 
+    /** 主线程。焦点暂时不在时只缓存，重建按钮会话时一起恢复。 */
+    fun metadata(target: Target, info: MediaMetadata?, status: Int?, position: Long?) {
+        if (target.retired) return
+        target.metadata = info
+        target.status = status
+        target.position = position
+        if (target === this.target) session?.update(info, status, position)
+    }
+
     /** 媒体按钮会话只在「按键就绪」且「替手机拿着媒体焦点」时存在。 */
     private fun updateSession(why: String) {
         val current = target
@@ -177,6 +191,7 @@ object MediaKeys {
                 Log.w(TAG, "建媒体按钮会话失败（${e.javaClass.simpleName}：${e.message}），只能在投屏页前台时转键")
                 null
             }
+            if (current?.metadata != null) session?.update(current.metadata, current.status, current.position)
             if (session != null) Log.i(TAG, "建媒体按钮会话（$why）：不在前台时按方向盘也转给手机")
         } else if (!want && open != null) {
             open.close()

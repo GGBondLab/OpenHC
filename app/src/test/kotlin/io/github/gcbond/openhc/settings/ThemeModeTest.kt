@@ -21,6 +21,13 @@ class ThemeModeTest {
     }
 
     @Test
+    fun keepExplicitLegacyChoiceUntilNewSelection() {
+        assertEquals(ThemeMode.DARK, ThemeMode.parse(null, true))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.parse(null, false))
+        assertEquals(ThemeMode.AUTO, ThemeMode.parse("AUTO", true))
+    }
+
+    @Test
     fun parseFallsBackToAuto() {
         assertEquals(ThemeMode.AUTO, ThemeMode.parse(null))
         assertEquals(ThemeMode.AUTO, ThemeMode.parse(""))

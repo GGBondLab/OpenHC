@@ -6,6 +6,7 @@ import io.github.gcbond.openhc.core.auth.PinCodes
 import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
+import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
@@ -58,7 +59,8 @@ class WirelessReceiverSession internal constructor(
         config: WirelessReceiverConfig,
         videoSink: AccessUnitSink,
         audio: AudioStreamListener = AudioStreamListener.NONE,
-    ) : this(config, videoSink, ProductionWirelessLayers(config, audio))
+        mic: MicStreamListener = MicStreamListener.NONE,
+    ) : this(config, videoSink, ProductionWirelessLayers(config, audio, mic))
 
     private enum class State { OPENING, OPEN, CLOSED }
 
@@ -128,6 +130,7 @@ class WirelessReceiverSession internal constructor(
 
     /** 主动回连：最近一次请手机开认证子通道的时间。 */
     private var authRequestedAt = 0L
+
 
     /** 等认证子通道监听开好的请求。 */
     private val pendingAuthRequests = ArrayList<BluetoothOutput.SocketRequest>()
@@ -473,6 +476,13 @@ class WirelessReceiverSession internal constructor(
         if (ended) return emptyList()
         val w = wired ?: return emptyList()
         return w.sendAudioFocus(change).map { WirelessOutput.Common(it) }
+    }
+
+    /** 送一块车机麦克风声音，规则同 [ReceiverSession.sendMicAudio]；麦克风会话还没建立时返回空列表。 */
+    fun sendMicAudio(data: ByteArray, offset: Int, length: Int, nowMillis: Long): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendMicAudio(data, offset, length, nowMillis).map { WirelessOutput.Common(it) }
     }
 
     // ---------------- 蓝牙控制通道 ----------------
