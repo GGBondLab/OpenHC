@@ -202,6 +202,35 @@ class AudioFocusPolicyTest {
     }
 
     @Test
+    fun mediaKeepsFocusWhileTemporarilyLostSoThePhoneCanBeToldToResume() {
+        // 通话/车机语音临时拿走媒体焦点：手机被叫去暂停后也放弃媒体焦点，这时放了客户端，
+        // 通话结束就收不到 GAIN，手机再也不会被叫回来接着放。
+        val policy = AudioFocusPolicy(systemDucks = true)
+        policy.granted(policy.phoneRequested(media, 0), 0)
+        policy.soundStarted(media, 10)
+        assertEquals(
+            listOf(Command.Volume(media, Level.MUTED), Command.NotifyPhone(PhoneChange.LOST_TRANSIENT)),
+            policy.focusChanged(media, Change.LOSS_TRANSIENT, 100),
+        )
+        policy.phoneAbandoned(media, 200)
+        assertNull(policy.nextDeadlineMillis, "被临时占用期间先不放")
+        assertEquals(emptyList(), policy.onTick(10_000))
+
+        // 占用结束，系统把焦点还回来：叫手机接着放，并作废它之前那次放弃。
+        assertEquals(
+            listOf(Command.Volume(media, Level.NORMAL), Command.NotifyPhone(PhoneChange.GAINED)),
+            policy.focusChanged(media, Change.GAIN, 20_000),
+        )
+        assertNull(policy.nextDeadlineMillis)
+        assertEquals(emptyList(), policy.onTick(30_000))
+
+        // 之后再停声、放弃，才按正常规则放。
+        policy.soundStopped(media, 31_000)
+        policy.phoneAbandoned(media, 31_000)
+        assertEquals(31_000 + AudioFocusPolicy.MEDIA_RELEASE_MILLIS, policy.nextDeadlineMillis)
+    }
+
+    @Test
     fun navigationThatNeverSoundsOrNeverStopsIsStillReleased() {
         val silent = AudioFocusPolicy(systemDucks = true)
         silent.granted(silent.phoneRequested(nav, 0), 0)

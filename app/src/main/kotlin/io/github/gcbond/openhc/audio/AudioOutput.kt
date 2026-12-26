@@ -66,6 +66,35 @@ internal class AudioOutput(
 
     /** 最近一次收到控制连接上的声音的时间（elapsedRealtime）；在 [lock] 里读写。 */
     private var lastControlAudioAt = Long.MIN_VALUE / 2
+
+    /** 手机报的通话状态。挂断后手机还可能继续往通话那一路送数据，见 [handleCallPhase]。 */
+    private var callPhase = PhoneCallPhase.IDLE
+
+    /** 挂断后忽略掉的通话/铃声包数（只为日志）。 */
+    private var droppedCallPackets = 0L
+
+    /**
+     * 挂断时把通话、铃声那几路的播放器关掉。手机可能还继续往那一路送数据；留着一个 voice communication
+     * 音轨，车机会一直当成还在通话，媒体和导航都被压掉（日志里挂断 5 分钟后通话音轨还在放）。
+     */
+    private fun handleCallPhase(phase: PhoneCallPhase?) {
+        callPhase = phase ?: callPhase
+        if (phase != PhoneCallPhase.IDLE) {
+            droppedCallPackets = 0L
+            return
+        }
+        val stale = synchronized(lock) {
+            val matched = streams.entries.filter {
+                it.value.key.route == AudioRoute.CALL || it.value.key.route == AudioRoute.RINGTONE
+            }
+            matched.forEach { streams.remove(it.key) }
+            matched.map { it.value }
+        }
+        for (stream in stale) {
+            Log.i(TAG, "[$attemptId] 挂断，关掉${stream.label()}")
+            stream.finish()
+        }
+    }
     private var focus: AudioFocusController? = null
     private var closed = false
     private var muted = 0L
@@ -134,7 +163,10 @@ internal class AudioOutput(
                     PhoneCallPhase.ACTIVE -> AudioFocusPolicy.CallPhase.ACTIVE
                     null -> null
                 }
-                if (phase != null) focusController()?.callStateChanged(phase)
+                if (phase != null) {
+                    handleCallPhase(event.phase)
+                    focusController()?.callStateChanged(phase)
+                }
             }
             is AudioEvent.PhoneVoiceState -> focusController()?.assistantStateChanged(event.active)
             is AudioEvent.StreamRouted ->
@@ -180,6 +212,16 @@ internal class AudioOutput(
             if (!packet.playable) {
                 muted++
                 if (muted == 1L) Log.w(TAG, "[$attemptId] 载荷不像声音（多半还有一层没解开），静音不放；看分帧识别的日志和抓包")
+                return
+            }
+            // 挂断后手机还可能继续往通话/铃声那一路送数据：不再建播放器，免得车机一直当成在通话。
+            if (callPhase == PhoneCallPhase.IDLE &&
+                (packet.route == AudioRoute.CALL || packet.route == AudioRoute.RINGTONE)
+            ) {
+                droppedCallPackets++
+                if (droppedCallPackets == 1L) {
+                    Log.i(TAG, "[$attemptId] 挂断后${packet.route.label}那一路还在送数据，不再播放")
+                }
                 return
             }
             val stream = streamFor(packet, stale) ?: return
