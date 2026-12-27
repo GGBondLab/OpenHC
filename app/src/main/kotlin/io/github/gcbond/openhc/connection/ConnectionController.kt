@@ -611,7 +611,7 @@ class ConnectionController(context: Context) {
         apply(ConnectionSignal.Session(event))
         when (event) {
             is SessionEvent.ControlListening -> startWired(current, event.port)
-            SessionEvent.PeerDeviceInfoReceived -> current.listRequests.onDeviceInfo()
+            SessionEvent.PeerDeviceInfoReceived -> if (current.config.fusionDesktop) current.listRequests.onDeviceInfo()
             is SessionEvent.AppsListReceived -> {
                 current.fusionController.onAppsListReceived(event.data, event.receiptAction)
                     ?.let { sendListReceipt(current, it) }
@@ -688,7 +688,7 @@ class ConnectionController(context: Context) {
                 emptyList()
             }
             val sent = outputs.any { it is SessionAction.Write }
-            Log.i(TAG, "第 ${current.id} 次连接发送 529 打开 $appPackage（$action）：${if (sent) "已排队" else "未发出"}")
+            Log.i(TAG, "第 ${current.id} 次连接发送 529 应用操作（$action）：${if (sent) "已排队" else "未发出"}")
             post {
                 if (attempt === current && !current.finished && !current.tearingDown) {
                     current.fusionController.on529Queued(appPackage, sent)

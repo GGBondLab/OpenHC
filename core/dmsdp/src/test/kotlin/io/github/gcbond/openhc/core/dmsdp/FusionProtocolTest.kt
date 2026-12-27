@@ -211,6 +211,7 @@ class FusionManagementChannelTest {
         assertEquals(100000, ev529Ok.respCode)
         assertEquals("com.example.music", ev529Ok.appPackage)
         assertEquals("success", ev529Ok.description)
+        assertEquals("AppOperationResult(respCode=100000)", ev529Ok.toString())
         assertTrue(out529Ok.none { it is DmsdpAction.Send })
 
         val out529Fail = session.feed(

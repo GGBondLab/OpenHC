@@ -287,7 +287,7 @@ sealed class SessionEvent : SessionOutput {
         val description: String?,
         val rawPreview: String,
     ) : SessionEvent() {
-        override fun toString() = "AppOperationResult(respCode=$respCode, appPackage=$appPackage)"
+        override fun toString() = "AppOperationResult(respCode=$respCode)"
     }
 
     /** 手机发来的 532 融合桌面投屏前后台/授权通知（ProjectAction / AuthorizedData 双形态）。 */

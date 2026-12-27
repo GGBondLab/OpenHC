@@ -448,7 +448,7 @@ sealed class DmsdpEvent : DmsdpOutput {
         val description: String?,
         val rawPreview: String,
     ) : DmsdpEvent() {
-        override fun toString() = "AppOperationResult(respCode=$respCode, appPackage=$appPackage)"
+        override fun toString() = "AppOperationResult(respCode=$respCode)"
     }
 
     /**
