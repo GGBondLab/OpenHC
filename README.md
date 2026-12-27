@@ -2,7 +2,7 @@
 
 **兼容华为 HiCar 的开源车机端。** 装在比亚迪车机上，华为手机用数据线或无线投屏到车机屏幕。
 
-[下载安装包](https://github.com/GGBondLab/OpenHC/releases/latest) · [更新记录](CHANGELOG.md) · [常见问题](#常见问题) · [自行排查](#自行排查) · [从源码构建](#构建)
+[下载安装包](https://github.com/GGBondLab/OpenHC/releases/latest) · [更新记录](CHANGELOG.md) · [实验性功能](#实验性功能) · [常见问题](#常见问题) · [自行排查](#自行排查) · [从源码构建](#构建)
 
 **OpenHC 免费发布**，安装包只在本仓库的 [Releases](https://github.com/GGBondLab/OpenHC/releases) 提供。卖安装包、收费代装的，都和本项目无关。
 
@@ -39,6 +39,15 @@
 - 免码回连：第一次输入车机上显示的连接码，之后不用再输。
 - 自动连接手机：手机蓝牙连上车机、或打开 OpenHC（含开机自动打开）时，车机主动去连用无线连成功过的手机，不用扫码；手机热点关着时手机上不用点。
 - 可选：插线时不再弹窗、开机自动打开、无线结束后恢复车机 WiFi。
+
+## 实验性功能
+
+**[融合桌面](https://github.com/GGBondLab/OpenHC/tree/experimental/fusion-desktop)**
+
+感谢 [DongShull](https://github.com/DongShull) 在 [#238](https://github.com/GGBondLab/OpenHC/pull/238) 中分享实现思路和代码。
+手机提供应用列表，车机将应用图标排列在桌面上。点击图标，手机打开对应应用，车机显示投屏画面。退出应用后，车机回到图标列表。
+
+融合桌面仅在实验分支提供源码，供开发者参考和调试，发布的安装包不包含此功能。
 
 ## 使用
 
