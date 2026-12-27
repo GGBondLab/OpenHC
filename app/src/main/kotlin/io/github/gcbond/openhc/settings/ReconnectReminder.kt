@@ -13,7 +13,7 @@ enum class PendingSetting(val wirelessOnly: Boolean = false, val offIsImmediate:
     RESOLUTION,
     CLARITY,
     FULL_SCREEN,
-    PHONE_MIRROR,
+    PROJECTION_MODE,
     INDEPENDENT_LAYOUT,
     MEDIA_KEYS,
     BLUETOOTH_ADDRESS,
@@ -63,7 +63,7 @@ object ReconnectReminder {
             val new = after[key]
             when {
                 old == new -> false
-                key == PendingSetting.INDEPENDENT_LAYOUT && after[PendingSetting.PHONE_MIRROR] != "true" -> false
+                key == PendingSetting.INDEPENDENT_LAYOUT && after[PendingSetting.PROJECTION_MODE] != "mirror" -> false
                 key.wirelessOnly && !wirelessActive -> false
                 key.offIsImmediate && new == false.toString() -> false
                 else -> true

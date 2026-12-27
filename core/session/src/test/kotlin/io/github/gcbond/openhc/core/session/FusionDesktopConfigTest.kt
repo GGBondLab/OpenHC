@@ -10,6 +10,14 @@ import kotlin.test.assertTrue
 class FusionDesktopConfigTest {
 
     @Test
+    fun desktopModeKeyRoundTripsAndUnknownFallsBackToClassic() {
+        for (mode in DesktopMode.entries) assertEquals(mode, DesktopMode.fromKey(mode.key))
+        assertEquals(DesktopMode.CLASSIC, DesktopMode.fromKey(null))
+        assertEquals(DesktopMode.CLASSIC, DesktopMode.fromKey("unknown"))
+        assertEquals(null to 2 to 3, DesktopMode.CLASSIC.desktopId to DesktopMode.FUSION.desktopId to DesktopMode.MIRROR.desktopId)
+    }
+
+    @Test
     fun wiredFusionEnablesHandshakeDeclarationAndDeviceManagementChannel() {
         val config = Synthetic.config(fusionDesktop = true)
         assertTrue(config.authConfig().fusionDesktop)
