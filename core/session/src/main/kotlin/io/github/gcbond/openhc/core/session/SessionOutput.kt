@@ -246,6 +246,59 @@ sealed class SessionEvent : SessionOutput {
         override fun toString() = "ProjectionPaused"
     }
 
+    /** 手机发来的 DMSDP 528 列表数据。[receiptAction] 是报文里带的 ReceiptAction（如有）。 */
+    class AppsListReceived(
+        val data: ByteArray,
+        val rawPreview: String,
+        val receiptAction: String? = null,
+    ) : SessionEvent() {
+        override fun toString() = "AppsListReceived(${data.size} 字节, receiptAction=${receiptAction ?: "-"})"
+    }
+
+    /** 手机发来的 529 融合桌面应用操作回包（RespCode 100000 成功，100001/100002 失败）。 */
+    class AppOperationResult(
+        val respCode: Int?,
+        val appPackage: String?,
+        val description: String?,
+        val rawPreview: String,
+    ) : SessionEvent() {
+        override fun toString() = "AppOperationResult(respCode=$respCode, appPackage=$appPackage)"
+    }
+
+    /** 手机发来的 532 融合桌面投屏前后台/授权通知（ProjectAction / AuthorizedData 双形态）。 */
+    class ScreenCastBackgroundChanged(
+        val background: Boolean?,
+        val rawPreview: String,
+        val form: String? = null,
+        val respCode: String? = null,
+        val authorized: Boolean? = null,
+        val stringified: Boolean = false,
+    ) : SessionEvent() {
+        override fun toString() =
+            "ScreenCastBackgroundChanged(form=$form, background=$background, authorized=$authorized, respCode=$respCode, stringified=$stringified)"
+    }
+
+    /** 融合档 module=1 / type=17 管理通道消息（全文文本 + Base64 留痕）。 */
+    class FusionManagementMessage(
+        val cmdId: String?,
+        val rawPayload: String,
+        val rawBase64: String,
+        /** 仅本次处理实际排入应答时为 true，重复的命令不算。 */
+        val replyQueued: Boolean = false,
+    ) : SessionEvent() {
+        override fun toString() = "FusionManagementMessage(cmdId=$cmdId, chars=${rawPayload.length})"
+    }
+
+    /** 融合档 module=1 / type=17 cmdId="5" 应用列表 socket 端口通告。 */
+    class FusionSocketPortAnnounced(
+        val cmdId: String,
+        val port: Int?,
+        val rawPayload: String,
+        val rawBase64: String,
+    ) : SessionEvent() {
+        override fun toString() = "FusionSocketPortAnnounced(cmdId=$cmdId, port=$port)"
+    }
+
     /**
      * 手机经数据通道推来的一条数据（需要打开 [ReceiverConfig.phoneData]）：[type] 是数据类型（515 媒体、517 导航、
      * 503 导航焦点、514 订阅应答），[json] 是 UTF-8 JSON 明文，可能含歌名、路名等用户内容。toString 不输出正文。

@@ -7,6 +7,7 @@ import io.github.gcbond.openhc.core.common.MalformedMessageException
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.MirrorConfig
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
@@ -493,6 +494,27 @@ class WirelessReceiverSession internal constructor(
         if (ended) return emptyList()
         val w = wired ?: return emptyList()
         return w.sendMicAudio(data, offset, length, nowMillis).map { WirelessOutput.Common(it) }
+    }
+
+    /** 向 HiCar 手机发送 528 融合桌面应用列表请求（默认带 RequestCode=-57），规则同 [ReceiverSession.sendAppsListRequest]；WiFi 阶段之前返回空列表。 */
+    fun sendAppsListRequest(
+        requestCaller: String,
+        requestData: String = FusionDesktopProtocol.APPS_LIST_REQUEST_ALL,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendAppsListRequest(requestCaller, requestData, requestCode).map { WirelessOutput.Common(it) }
+    }
+
+    /** 向 HiCar 手机发送 529 融合桌面应用操作指令，规则同 [ReceiverSession.sendAppOperation]；WiFi 阶段之前返回空列表。 */
+    fun sendAppOperation(
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendAppOperation(appPackage, action).map { WirelessOutput.Common(it) }
     }
 
     // ---------------- 蓝牙控制通道 ----------------
