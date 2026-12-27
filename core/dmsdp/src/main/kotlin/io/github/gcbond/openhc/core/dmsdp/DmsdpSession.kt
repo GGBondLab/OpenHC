@@ -1,6 +1,7 @@
 package io.github.gcbond.openhc.core.dmsdp
 
 import io.github.gcbond.openhc.core.common.MalformedMessageException
+import io.github.gcbond.openhc.core.common.codec.JsonCodec
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.dmsdp.audio.MicEvent
@@ -9,7 +10,12 @@ import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneAudioFocus
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneCallPhase
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneStateMessages
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import java.security.SecureRandom
 
 /**
@@ -63,6 +69,7 @@ class DmsdpSession(
     private val mirror = config.mirror?.let {
         MirrorSession(it) { type, data, out -> sendRecord(MODULE_MANAGEMENT, type, data, out) }
     }
+    private val fusionManagement = if (config.fusionManagement) FusionManagementChannel(config) else null
     private val speaker = config.speaker?.let {
         SpeakerSession(it, cipher, audioListener, ::sendSpeakerText) { nextCSeq++ }
     }
@@ -414,6 +421,50 @@ class DmsdpSession(
     }
 
     /**
+     * 向 HiCar 手机发送 528 融合桌面应用列表请求（控制通道 module 1，type 528）。
+     * 真正上线的 528 携带 `RequestCode`（无缓存 `-57` / 有缓存 `0`），
+     * 载荷为 `{"RequestData":"all","RequestCaller":"<modelId>","RequestCode":-57}`；
+     * `requestCode == null` 保留给兼容/对照测试（不写 RequestCode）。
+     * 控制连接尚未加密或会话已结束时返回空列表，不抛异常。
+     */
+    fun sendAppsListRequest(
+        requestCaller: String,
+        requestData: String = FusionDesktopProtocol.APPS_LIST_REQUEST_ALL,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ): List<DmsdpOutput> {
+        require(requestCaller.isNotBlank()) { "RequestCaller 不能为空" }
+        require(requestData.isNotBlank()) { "RequestData 不能为空" }
+        if (failed || closed || controlState != ControlState.ENCRYPTED) return emptyList()
+        val json = if (requestCode != null) {
+            """{"RequestData":${JsonPrimitive(requestData)},"RequestCaller":${JsonPrimitive(requestCaller)},"RequestCode":$requestCode}"""
+        } else {
+            """{"RequestData":${JsonPrimitive(requestData)},"RequestCaller":${JsonPrimitive(requestCaller)}}"""
+        }
+        val out = Outputs()
+        sendRecord(MODULE_MANAGEMENT, FusionDesktopProtocol.TYPE_APPS_LIST, json.toByteArray(Charsets.UTF_8), out)
+        return out.list
+    }
+
+    /**
+     * 向 HiCar 手机发送 529 融合桌面应用操作指令（控制通道 module 1，type 529，
+     * 启动报文：`{"RequestApp":{"Action":"start","AppPackage":"<包名>"}}`）。
+     * 控制连接尚未加密或会话已结束时返回空列表，不抛异常。
+     */
+    fun sendAppOperation(
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ): List<DmsdpOutput> {
+        require(appPackage.isNotBlank()) { "AppPackage 不能为空" }
+        require(action.isNotBlank()) { "Action 不能为空" }
+        if (failed || closed || controlState != ControlState.ENCRYPTED) return emptyList()
+        val payload = """{"RequestApp":{"Action":${JsonPrimitive(action)},"AppPackage":${JsonPrimitive(appPackage)}}}"""
+            .toByteArray(Charsets.UTF_8)
+        val out = Outputs()
+        sendRecord(MODULE_MANAGEMENT, FusionDesktopProtocol.TYPE_APPS_OP, payload, out)
+        return out.list
+    }
+
+    /**
      * 把车机这边的音频焦点变化告诉手机：设备消息 module 4，type 是 [CarAudioFocus.type]，数据是本机设备 ID（UTF-8）。
      * 没声明扬声器、控制连接不在加密状态、会话已经结束时什么都不发（返回空列表），不抛异常。
      */
@@ -691,6 +742,19 @@ class DmsdpSession(
                     out.event(DmsdpEvent.UnhandledDeviceData(record.module, record.type, record.data))
                 }
             }
+            record.module == MODULE_MANAGEMENT && record.type == FusionDesktopProtocol.TYPE_APPS_LIST ->
+                out.event(parseAppsListMessage(record.data))
+            record.module == MODULE_MANAGEMENT && record.type == FusionDesktopProtocol.TYPE_APPS_OP ->
+                out.event(parseAppOperationResult(record.data))
+            record.module == MODULE_MANAGEMENT && record.type == FusionDesktopProtocol.TYPE_SCREEN_CAST_AUTHORIZED ->
+                out.event(parseScreenCastBackground(record.data))
+            record.module == MODULE_MANAGEMENT && record.type == TYPE_MANAGEMENT && fusionManagement != null -> {
+                fusionManagement.onManagement(
+                    record.data,
+                    sendManagement = { sendRecord(MODULE_MANAGEMENT, TYPE_MANAGEMENT, it, out) },
+                    out = out,
+                )
+            }
             record.module == MODULE_MANAGEMENT && record.type == TYPE_MANAGEMENT && (files != null || phoneData != null) -> {
                 var handled = files?.onManagement(
                     record.data,
@@ -714,6 +778,158 @@ class DmsdpSession(
                 phoneData.deliver(record.type, record.data, out)
             else -> out.event(DmsdpEvent.UnhandledDeviceData(record.module, record.type, record.data))
         }
+    }
+
+    private fun parseAppsListMessage(data: ByteArray): DmsdpEvent.AppsListReceived {
+        val raw = sanitizePreview(data)
+        val receiptAction = try {
+            val root = JsonCodec.parseObject(data.decodeToString(), "528列表消息")
+            when (val field = root["ReceiptAction"]) {
+                null -> null
+                is JsonPrimitive -> field.content
+                else -> field.toString()
+            }
+        } catch (_: MalformedMessageException) {
+            null
+        }
+        return DmsdpEvent.AppsListReceived(data.copyOf(), raw, receiptAction)
+    }
+
+    private fun parseAppOperationResult(data: ByteArray): DmsdpEvent.AppOperationResult {
+        val raw = sanitizePreview(data)
+        return try {
+            val root = JsonCodec.parseObject(String(data, Charsets.UTF_8), "529融合应用操作回包")
+            val nested = (root["RequestAppResp"] as? JsonObject)
+                ?: (root["requestAppResp"] as? JsonObject)
+                ?: (root["ResponseApp"] as? JsonObject)
+                ?: root
+            val respCode = (nested["RespCode"] as? JsonPrimitive)?.intOrNull
+                ?: (nested["respCode"] as? JsonPrimitive)?.intOrNull
+                ?: (root["RespCode"] as? JsonPrimitive)?.intOrNull
+                ?: (root["respCode"] as? JsonPrimitive)?.intOrNull
+            val appPackage = ((nested["AppPackage"] as? JsonPrimitive) ?: (nested["appPackage"] as? JsonPrimitive))
+                ?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            val description = ((nested["Description"] as? JsonPrimitive) ?: (nested["description"] as? JsonPrimitive))
+                ?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            DmsdpEvent.AppOperationResult(respCode, appPackage, description, raw)
+        } catch (_: MalformedMessageException) {
+            DmsdpEvent.AppOperationResult(null, null, null, raw)
+        }
+    }
+
+    /**
+     * 解析 532 双形态：
+     * 1) `AuthorizedData`（嵌套对象或字符串化 JSON）：
+     *    - `Authorized == true` -> 已授权/回融合页，即 `background = true`
+     *    - `Authorized == false` -> 未授权/拉投屏页，即 `background = false`
+     * 2) `ProjectAction`（嵌套对象或字符串化 JSON，含 `Background` 与可选 `RespCode`）：
+     *    - `Background == true` -> 切后台回融合页，`background = true`
+     *    - `Background == false` -> 拉前台投屏页，`background = false`
+     */
+    private fun parseScreenCastBackground(data: ByteArray): DmsdpEvent.ScreenCastBackgroundChanged {
+        val raw = sanitizePreview(data)
+        return try {
+            val root = JsonCodec.parseObject(String(data, Charsets.UTF_8), "532融合前后台切换")
+            val authorizedEntry = extractJsonObjectField(root, "AuthorizedData", "authorizedData")
+            if (authorizedEntry != null) {
+                val (authObj, stringified) = authorizedEntry
+                val authorized = parseLooseBoolean(authObj["Authorized"] ?: authObj["authorized"])
+                return DmsdpEvent.ScreenCastBackgroundChanged(
+                    background = authorized,
+                    rawPreview = raw,
+                    form = "AuthorizedData",
+                    authorized = authorized,
+                    stringified = stringified,
+                )
+            }
+            val actionEntry = extractJsonObjectField(root, "ProjectAction", "projectAction")
+            if (actionEntry != null) {
+                val (actObj, stringified) = actionEntry
+                val background = parseLooseBoolean(actObj["Background"] ?: actObj["background"])
+                val respCode = ((actObj["RespCode"] ?: actObj["respCode"] ?: root["RespCode"] ?: root["respCode"]) as? JsonPrimitive)
+                    ?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                return DmsdpEvent.ScreenCastBackgroundChanged(
+                    background = background,
+                    rawPreview = raw,
+                    form = "ProjectAction",
+                    respCode = respCode,
+                    stringified = stringified,
+                )
+            }
+            val flatAuthorized = parseLooseBoolean(root["Authorized"] ?: root["authorized"])
+            val flatBackground = parseLooseBoolean(root["Background"] ?: root["background"])
+            val respCode = ((root["RespCode"] ?: root["respCode"]) as? JsonPrimitive)
+                ?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            when {
+                flatAuthorized != null -> DmsdpEvent.ScreenCastBackgroundChanged(
+                    background = flatAuthorized,
+                    rawPreview = raw,
+                    form = "AuthorizedData",
+                    authorized = flatAuthorized,
+                )
+                flatBackground != null -> DmsdpEvent.ScreenCastBackgroundChanged(
+                    background = flatBackground,
+                    rawPreview = raw,
+                    form = "ProjectAction",
+                    respCode = respCode,
+                )
+                else -> DmsdpEvent.ScreenCastBackgroundChanged(null, raw, respCode = respCode)
+            }
+        } catch (_: MalformedMessageException) {
+            DmsdpEvent.ScreenCastBackgroundChanged(null, raw)
+        }
+    }
+
+    /** 兼容嵌套 JsonObject 与字符串化 JSON。 */
+    private fun extractJsonObjectField(root: JsonObject, vararg keys: String): Pair<JsonObject, Boolean>? {
+        for (key in keys) {
+            val elem = root[key] ?: continue
+            when (elem) {
+                is JsonObject -> return elem to false
+                is JsonPrimitive -> {
+                    if (!elem.isString) continue
+                    val inner = elem.content.trim()
+                    if (!inner.startsWith("{")) continue
+                    val parsed = try {
+                        JsonCodec.parseObject(inner, "532内嵌JSON")
+                    } catch (_: MalformedMessageException) {
+                        null
+                    }
+                    if (parsed != null) return parsed to true
+                }
+                else -> continue
+            }
+        }
+        return null
+    }
+
+    private fun parseLooseBoolean(elem: JsonElement?): Boolean? {
+        val prim = elem as? JsonPrimitive ?: return null
+        prim.booleanOrNull?.let { return it }
+        if (prim.isString) {
+            return when (prim.content.trim().lowercase()) {
+                "true" -> true
+                "false" -> false
+                else -> null
+            }
+        }
+        return null
+    }
+
+    /** 预览文本：折叠换行；超长时附加长度与 SHA-256 前 8 位，避免日志中输出整段大报文。 */
+    private fun sanitizePreview(data: ByteArray): String {
+        val clean = String(data, Charsets.UTF_8).replace(Regex("""[\r\n\t]+"""), " ")
+        if (clean.length <= 500) return clean
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(data)
+        val table = "0123456789abcdef"
+        val sha8 = buildString(8) {
+            for (i in 0 until 4) {
+                val v = digest[i].toInt() and 0xFF
+                append(table[v ushr 4])
+                append(table[v and 0x0F])
+            }
+        }
+        return "$clean [len=${clean.length}chars/${data.size}B sha256=$sha8]"
     }
 
     // ---------------- 发送 ----------------
@@ -851,9 +1067,10 @@ class DmsdpSession(
         const val TIME_US_HIGH = "TimeUsHigh"
         const val TIME_US_LOW = "TimeUsLow"
 
-        /** 文件分享等管理消息：设备记录 module 1 / type 17。 */
+        /** 文件分享、融合管理等管理消息：设备记录 module 1 / type 17。 */
         const val MODULE_MANAGEMENT = 1L
         const val TYPE_MANAGEMENT = 17
+
 
         /** 1～5 位 ASCII 数字、值在 1～65535 之间的端口。 */
         fun parsePort(text: String?): Int? {
@@ -861,4 +1078,15 @@ class DmsdpSession(
             return text.toInt().takeIf { it in 1..0xFFFF }
         }
     }
+}
+
+/** 融合桌面协议在 module 1 上使用的消息类型与常用取值。 */
+object FusionDesktopProtocol {
+    const val TYPE_APPS_LIST = 528
+    const val APPS_LIST_REQUEST_ALL = "all"
+    const val APPS_LIST_REQUEST_CODE_NO_CACHE = -57
+    const val APPS_LIST_REQUEST_CODE_CACHED = 0
+    const val TYPE_APPS_OP = 529
+    const val APP_OP_ACTION_START = "start"
+    const val TYPE_SCREEN_CAST_AUTHORIZED = 532
 }
