@@ -1,9 +1,12 @@
 # OpenHC · 融合桌面实验分支
 
-> 本分支仅提供[实验源码](https://github.com/GGBondLab/OpenHC/archive/refs/heads/experimental/fusion-desktop.zip)，供开发者调试 [DongShull 提交的融合桌面功能](https://github.com/GGBondLab/OpenHC/pull/238)。[主分支](https://github.com/GGBondLab/OpenHC/tree/main)和现有安装包均不包含此功能。
->
-> [从源码构建](#构建)后，在「设置 → 投屏模式」选择「融合桌面」，再重新连接手机。
-> 本次有线测试中，连接和视频显示正常，但未收到手机下发的应用列表，原因尚未确认。
+感谢 [DongShull](https://github.com/DongShull) 在 [#238](https://github.com/GGBondLab/OpenHC/pull/238) 中分享融合桌面的实现思路和代码。
+
+这套方案由手机提供应用列表，车机把应用图标排成桌面。点击图标时，车机通知手机打开对应应用并显示投屏画面。退出应用后，车机回到图标列表。
+
+**当前进展**　OpenHC 有线测试中，连接和视频显示正常，但尚未收到应用列表。想继续调试的开发者，可以从[列表请求与重试](app/src/main/kotlin/io/github/gcbond/openhc/fusion/FusionListRequests.kt)入手。
+
+本分支仅提供[源码](https://github.com/GGBondLab/OpenHC/archive/refs/heads/experimental/fusion-desktop.zip)供参考，不发布安装包。[自行构建](#构建)后，在「设置 → 投屏模式」选择「融合桌面」，再重新连接手机。
 
 ---
 
