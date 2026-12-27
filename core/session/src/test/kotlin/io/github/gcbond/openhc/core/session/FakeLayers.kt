@@ -314,6 +314,25 @@ internal class FakeDmsdp(private val calls: MutableList<String>) : DmsdpLayer {
     override fun sendMirror(command: MirrorCommand) =
         listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "mirror:$command".bytes()))
 
+    override fun sendAppsListRequest(requestCaller: String, requestData: String, requestCode: Int?): List<DmsdpOutput> {
+        calls += "dmsdp.sendAppsListRequest($requestCaller,$requestData,$requestCode)"
+        return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "528:$requestCaller:$requestData:$requestCode".bytes()))
+    }
+
+    override fun sendAppOperation(appPackage: String, action: String): List<DmsdpOutput> {
+        calls += "dmsdp.sendAppOperation($appPackage,$action)"
+        return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "529:$action:$appPackage".bytes()))
+    }
+
+    var onSendDeviceData: (Long, Int, ByteArray) -> List<DmsdpOutput> = { module, type, data ->
+        listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "mgmt:$module:$type:${data.text()}".bytes()))
+    }
+
+    override fun sendDeviceData(module: Long, type: Int, data: ByteArray): List<DmsdpOutput> {
+        calls += "dmsdp.sendDeviceData($module,$type)"
+        return onSendDeviceData(module, type, data)
+    }
+
     override fun sendAudioFocus(change: CarAudioFocus): List<DmsdpOutput> {
         calls += "dmsdp.sendAudioFocus(${change.type})"
         return listOf(DmsdpAction.Send(DmsdpChannel.CONTROL, "focus:${change.type}".bytes()))

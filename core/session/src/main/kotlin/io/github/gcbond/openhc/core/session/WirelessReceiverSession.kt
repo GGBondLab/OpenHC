@@ -284,6 +284,15 @@ class WirelessReceiverSession internal constructor(
         }
     }
 
+    /** [SessionAction.Connect] 已先绑好车机源端口（WiFi 阶段内嵌有线编排器的融合列表 socket）。 */
+    fun onLocalPortBound(id: Int, localPort: Int, nowMillis: Long): List<WirelessOutput> = session(nowMillis) { out ->
+        val ep = endpoints[id]
+        if (ep == null) {
+            routeWired(nowMillis, out) { it.onLocalPortBound(id, localPort, nowMillis) }
+            return@session
+        }
+    }
+
     /** 主动发起的连接已连上：车机主动回连时的蓝牙控制通道、认证子通道，以及 WiFi 阶段的投屏连接（TCP）。 */
     fun onConnected(id: Int, nowMillis: Long): List<WirelessOutput> = session(nowMillis) { out ->
         val ep = endpoints[id]
@@ -515,6 +524,13 @@ class WirelessReceiverSession internal constructor(
         if (ended) return emptyList()
         val w = wired ?: return emptyList()
         return w.sendAppOperation(appPackage, action).map { WirelessOutput.Common(it) }
+    }
+
+    /** 在加密控制连接上发一条设备消息（528 回执等），规则同 [ReceiverSession.sendDeviceData]。 */
+    fun sendDeviceData(module: Long, type: Int, data: ByteArray): List<WirelessOutput> {
+        if (ended) return emptyList()
+        val w = wired ?: return emptyList()
+        return w.sendDeviceData(module, type, data).map { WirelessOutput.Common(it) }
     }
 
     // ---------------- 蓝牙控制通道 ----------------

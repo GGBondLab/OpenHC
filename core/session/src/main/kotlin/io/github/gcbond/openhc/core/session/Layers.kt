@@ -133,6 +133,9 @@ internal interface DmsdpLayer {
         action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
     ): List<DmsdpOutput> = emptyList()
 
+    /** 在加密控制连接上发一条设备消息（融合管理通道回包、528 回执等）。 */
+    fun sendDeviceData(module: Long, type: Int, data: ByteArray): List<DmsdpOutput> = emptyList()
+
     fun sendMirror(command: MirrorCommand): List<DmsdpOutput> = emptyList()
 
     /** 手机数据连接的本机端口绑好了。 */
@@ -208,6 +211,8 @@ internal class ProductionLayers(
                 session.sendAppsListRequest(requestCaller, requestData, requestCode)
             override fun sendAppOperation(appPackage: String, action: String) =
                 session.sendAppOperation(appPackage, action)
+            override fun sendDeviceData(module: Long, type: Int, data: ByteArray) =
+                session.sendDeviceData(module, type, data)
             override fun sendMirror(command: MirrorCommand) = session.sendMirror(command)
             override fun phoneDataBound(port: Int) = session.phoneDataBound(port)
             override fun phoneDataFailed(reason: String) = session.phoneDataFailed(reason)
