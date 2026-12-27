@@ -54,6 +54,10 @@ class DmsdpConfig(
      * 不回数据通道的握手，相关管理消息原样以 [DmsdpEvent.UnhandledDeviceData] 交出。
      */
     val phoneData: PhoneData? = null,
+    /** 仅融合档启用：对 module=1 / type=17 执行融合前置五包回包束与列表 socket 握手；经典/镜像恒关。 */
+    val fusionManagement: Boolean = false,
+    /** 融合档 type=17 cmdId=1 硬件信息（17 键扁平全字符串）；未提供时以空串兜底，仅融合档使用。 */
+    val hardwareProfile: HardwareProfile = HardwareProfile(),
     /** OPTIONS 里是否声明支持 UDP 保活（`UdpKA: 1`）。最终用哪种由手机选。 */
     val advertiseUdpKeepAlive: Boolean = true,
     /**
@@ -86,7 +90,7 @@ class DmsdpConfig(
     }
 
     override fun toString() = "DmsdpConfig(display=${display != null}, speaker=$speaker, mic=$mic, 其他服务 ${additionalServices.size} 个, " +
-        "文件分享=${fileShare != null}, 手机数据=${phoneData?.subscribeMask})"
+        "文件分享=${fileShare != null}, 手机数据=${phoneData?.subscribeMask}, 融合管理=$fusionManagement)"
 
     /**
      * 显示服务（服务类型 8）。尺寸会出现在两处：本机设备信息 101 的属性（屏幕 1012/1013、码流 1005/1006、
@@ -232,6 +236,23 @@ class DmsdpConfig(
             require(maxFrameBytes in 1024..8388608) { "单帧上限太小" }
         }
     }
+
+    /** 融合档 type=17 cmdId=1 硬件信息实测项（全字符串，缺失兜底 ""）。 */
+    data class HardwareProfile(
+        val carModel: String = "",
+        val manufacturer: String = "",
+        val centralControlModel: String = "",
+        val osVersion: String = "",
+        val cpu: String = "",
+        val ram: String = "",
+        val rom: String = "",
+        val compileOsTime: String = "",
+        val screenSize: String = "",
+        val screenMetrics: String = "",
+        val linuxKernel: String = "",
+        val btChip: String = "",
+        val wifiChip: String = "",
+    )
 
     internal companion object {
         const val SERVICE_TYPE_DISPLAY = 8
