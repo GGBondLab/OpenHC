@@ -144,7 +144,7 @@ class WirelessTimeouts(
     val reconnectAuthConnectMillis: Long = 9_000,
     /** 车机主动回连：请手机开认证子通道之后，等手机应答（实测手机同意时 1 秒内回，要问用户时约 10 秒后回拒绝）。 */
     val reconnectAnswerMillis: Long = 20_000,
-    /** 车机主动回连：手机暂时拒绝之后，控制通道留着等手机上的确认（原厂车机拨通后也是等 120 秒）。 */
+    /** 车机主动回连：手机暂时拒绝后，保留控制通道等待用户确认，默认等 120 秒。 */
     val reconnectConfirmMillis: Long = 120_000,
 ) {
     init {
