@@ -7,7 +7,9 @@
     <string name="settings_hicar_desktop_text">在车机上使用导航、音乐和通话，手机可以单独使用。</string>
     <string name="settings_phone_mirror">手机镜像</string>
     <string name="settings_phone_mirror_text">在悬浮窗里查看和操作手机屏幕。</string>
-    <string name="settings_phone_mirror_hint">镜像需手机和车型支持。首次开启请允许悬浮窗。独立投屏后，手机可使用其他应用。</string>
+    <string name="settings_projection_hint">下次连接生效。融合桌面在车机上直接显示手机应用图标墙，需手机支持融合桌面；手机镜像需手机和车型支持，首次开启请允许悬浮窗。</string>
+    <string name="settings_fusion_desktop">融合桌面</string>
+    <string name="settings_fusion_desktop_text">在车机上显示手机应用图标，点图标打开应用，回到融合桌面继续选。</string>
     <string name="mirror_guide_independent">仅部分应用支持独立投屏。在手机上打开应用，投屏图标亮起后即可切换。</string>
     <string name="mirror_guide_size">放大 / 缩小</string>
     <string name="mirror_guide_restore">轻点悬浮球恢复窗口</string>

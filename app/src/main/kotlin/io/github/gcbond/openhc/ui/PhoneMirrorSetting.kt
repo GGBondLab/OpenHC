@@ -18,19 +18,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.gcbond.openhc.R
 import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.core.session.DesktopMode
 import io.github.gcbond.openhc.settings.AppSettings
 import io.github.gcbond.openhc.startup.BootStart
 
 @Composable
 internal fun PhoneMirrorSetting(settings: AppSettings) {
     val context = LocalContext.current
-    var enabled by remember(settings) { mutableStateOf(settings.phoneMirror) }
+    var mode by remember(settings) { mutableStateOf(settings.desktopMode) }
     var granted by remember(context) { mutableStateOf(BootStart.canDrawOverlays(context)) }
     var denied by rememberSaveable { mutableStateOf(false) }
 
-    fun save(value: Boolean) {
-        settings.phoneMirror = value
-        enabled = value
+    fun save(value: DesktopMode) {
+        settings.desktopMode = value
+        mode = value
         denied = false
     }
 
@@ -41,13 +42,12 @@ internal fun PhoneMirrorSetting(settings: AppSettings) {
     // 系统设置页的返回码不代表授权结果。
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         granted = BootStart.canDrawOverlays(context)
-        save(granted)
-        denied = !granted
+        if (granted) save(DesktopMode.MIRROR) else denied = true
     }
     fun enable() {
         granted = BootStart.canDrawOverlays(context)
         if (granted) {
-            save(true)
+            save(DesktopMode.MIRROR)
             return
         }
         val pages = listOf(
@@ -71,16 +71,18 @@ internal fun PhoneMirrorSetting(settings: AppSettings) {
         }
     }
 
+    val modes = listOf(DesktopMode.CLASSIC, DesktopMode.FUSION, DesktopMode.MIRROR)
     CardChoiceRow(
         title = stringResource(R.string.settings_projection_title),
-        description = stringResource(R.string.settings_phone_mirror_hint),
+        description = stringResource(R.string.settings_projection_hint),
         options = listOf(
             CardOption(stringResource(R.string.settings_hicar_desktop), stringResource(R.string.settings_hicar_desktop_text)),
+            CardOption(stringResource(R.string.settings_fusion_desktop), stringResource(R.string.settings_fusion_desktop_text)),
             CardOption(stringResource(R.string.settings_phone_mirror), stringResource(R.string.settings_phone_mirror_text)),
         ),
-        selected = if (enabled) 1 else 0,
-        detail = { mode ->
-            if (mode == 1) {
+        selected = modes.indexOf(mode).coerceAtLeast(0),
+        detail = { index ->
+            if (modes[index] == DesktopMode.MIRROR) {
                 {
                     MirrorGuide()
                     ExpandIndependentSetting(settings)
@@ -88,10 +90,13 @@ internal fun PhoneMirrorSetting(settings: AppSettings) {
                 }
             } else null
         },
-    ) { mode ->
-        if (mode == 1) enable() else save(false)
+    ) { index ->
+        when (modes[index]) {
+            DesktopMode.MIRROR -> enable()
+            else -> save(modes[index])
+        }
     }
-    if (!granted && (enabled || denied)) {
+    if (!granted && (mode == DesktopMode.MIRROR || denied)) {
         GroupRow {
             RowNote(stringResource(R.string.settings_phone_mirror_missing), onClick = ::enable)
         }

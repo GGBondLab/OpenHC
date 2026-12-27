@@ -540,6 +540,7 @@ class WirelessController(
         }
         val fullScreen = settings.fullScreen
         val mirror = settings.phoneMirrorEnabled
+        val fusion = settings.fusionDesktopEnabled
         val display = try {
             DisplayArea.forConnection(app, settings, fullScreen, mirror)
         } catch (e: IllegalArgumentException) {
@@ -572,6 +573,7 @@ class WirelessController(
                 // 暂停手机信息同步，升级时也不读取旧版保存的媒体和导航开关。
                 phoneData = null,
                 mirror = mirror,
+                fusionDesktop = fusion,
                 independentLayout = settings.independentLayout,
             )
         } catch (e: IllegalArgumentException) {
