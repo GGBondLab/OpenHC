@@ -41,7 +41,7 @@ class FusionAppSocketProbe(
         }
     }
 
-    data class DecryptAttempt(
+    class DecryptAttempt(
         val mode: CipherMode,
         val succeeded: Boolean,
         val looksLikeText: Boolean,
@@ -51,7 +51,7 @@ class FusionAppSocketProbe(
         val error: String?,
     )
 
-    data class FrameReport(
+    class FrameReport(
         val seq: Int,
         val frameType: Int,
         val frameLen: Int,
@@ -68,7 +68,7 @@ class FusionAppSocketProbe(
                 ?: attempts.firstOrNull { it.succeeded }
     }
 
-    data class FeedReport(
+    class FeedReport(
         val rawChunkBytes: Int,
         val rawChunkBase64: String,
         val frames: List<FrameReport>,

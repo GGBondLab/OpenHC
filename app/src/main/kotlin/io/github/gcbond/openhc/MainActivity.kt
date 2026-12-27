@@ -408,10 +408,10 @@ private fun AppRoot(
     val context = LocalContext.current
     val host = context.applicationContext as OpenHcApp
     val showingWindow = if (projectionWireless) wirelessWindow else wiredWindow
-    val activeWirelessFusion = (wirelessFusion ?: wireless.fusion.value)?.takeIf {
+    val activeWirelessFusion = wirelessFusion?.takeIf {
         it.attempt == wState.attempt && (wirelessProjecting || wState.phase == WirelessPhase.CONNECTING)
     }
-    val activeWiredFusion = (wiredFusion ?: controller.fusion.value)?.takeIf {
+    val activeWiredFusion = wiredFusion?.takeIf {
         it.attempt == state.attempt && (state.phase == Phase.PROJECTING || state.phase == Phase.CONNECTING)
     }
     val activeFusion = if (projectionWireless) activeWirelessFusion else activeWiredFusion

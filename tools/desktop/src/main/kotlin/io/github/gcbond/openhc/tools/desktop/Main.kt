@@ -174,6 +174,14 @@ internal class DesktopApp(private val options: DesktopOptions, private val out: 
     /** 会话事件，在协议线程上回调。 */
     private fun onEvent(event: SessionEvent) {
         when (event) {
+            SessionEvent.PeerDeviceInfoReceived,
+            is SessionEvent.AppsListReceived,
+            is SessionEvent.AppOperationResult,
+            is SessionEvent.ScreenCastBackgroundChanged,
+            is SessionEvent.FusionManagementMessage,
+            is SessionEvent.FusionSocketPortAnnounced,
+            is SessionEvent.FusionSocketDataReceived,
+            is SessionEvent.FusionSocketDiagnostic -> Unit
             is SessionEvent.ControlListening -> {
                 val filter = if (options.bindIp == ReceiverConfig.WILDCARD && options.localFilter) "，只接受连到 ${options.ip} 的连接" else ""
                 log("控制监听已就绪：${options.bindIp}:${event.port}$filter")
