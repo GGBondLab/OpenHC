@@ -16,14 +16,19 @@ import io.github.gcbond.openhc.audio.MicPermission
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.session.ReceiverConfig
 import io.github.gcbond.openhc.core.session.ReceiverSession
+import io.github.gcbond.openhc.core.session.SessionAction
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SocketRunner
 import io.github.gcbond.openhc.core.session.VideoParameters
+import io.github.gcbond.openhc.fusion.FusionDesktopController
+import io.github.gcbond.openhc.fusion.FusionListRequests
+import io.github.gcbond.openhc.fusion.FusionPresentation
 import io.github.gcbond.openhc.input.MediaKeys
 import io.github.gcbond.openhc.platform.log.Log
 import io.github.gcbond.openhc.platform.media.VideoDecoder
@@ -109,6 +114,11 @@ class ConnectionController(context: Context) {
 
     /** 每次加一，投屏视图就清一次本地触摸状态（发送端报告状态对不上、或回控刚就绪时）。 */
     val touchResets: StateFlow<Int> = mutableTouchResets.asStateFlow()
+
+    private val mutableFusion = MutableStateFlow<FusionPresentation?>(null)
+
+    /** 融合桌面状态（非融合档为 null），界面按它显示图标墙与投屏层。 */
+    internal val fusion: StateFlow<FusionPresentation?> = mutableFusion.asStateFlow()
 
     /** 前台服务应该在前台：用户要求连接期间为 true。 */
     @Volatile
@@ -229,6 +239,30 @@ class ConnectionController(context: Context) {
         current.runner.submit {
             if (current !== inputTarget) emptyList() else current.session.sendMirror(command)
         }
+    }
+
+    /** 融合桌面：点应用图标发 529，成功后揭开投屏层。 */
+    internal fun fusionLaunchApp(id: Int, appPackage: String) = post {
+        val current = attempt ?: return@post
+        if (current.id != id || current.tearingDown || current.finished || !current.config.fusionDesktop) return@post
+        current.fusionController.requestLaunch(appPackage) { sendApp529Operation(current, appPackage) }
+    }
+
+    /** 融合桌面：手动刷新 528 应用列表。 */
+    internal fun fusionRefreshApps(id: Int) = post {
+        val current = attempt ?: return@post
+        if (current.id != id || current.tearingDown || current.finished || !current.config.fusionDesktop) return@post
+        if (!current.listRequests.started && !current.fusionController.listLoaded) {
+            current.fusionController.notifyWaitingForHandshake()
+            return@post
+        }
+        sendApps528ListRequest(current, "手动刷新", FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE)
+    }
+
+    /** 融合桌面：返回/回退时收回投屏层，回到图标墙（连接保持）。 */
+    internal fun fusionBackToGrid(id: Int) = post {
+        val current = attempt ?: return@post
+        if (current.id == id) current.fusionController.showOverlay(id)
     }
 
     /** 把车机当前的深浅模式（501）告诉手机；还没连上时不发（声明已在认证应答里带过）。 */
@@ -435,6 +469,16 @@ class ConnectionController(context: Context) {
     ) {
         val sink = ForwardingSink()
 
+        /** 本次连接的融合桌面状态与控制（非融合档不启用）。 */
+        val fusionController = FusionDesktopController(id, config.fusionDesktop, mutableFusion)
+
+        /** 528 请求时序：101 后首发，拿不到列表时重试。 */
+        val listRequests = FusionListRequests(
+            schedule = { runnable, delay -> handler.postDelayed(runnable, delay) },
+            cancel = { runnable -> handler.removeCallbacks(runnable) },
+            request = { trigger -> sendApps528ListRequest(this@Attempt, trigger) },
+        )
+
         /** 车机媒体键的去处（[MediaKeys]）：按键在主线程上转进来，投到协议线程上发给手机。 */
         val keys = MediaKeys.Target("有线 #$id", config.mediaKeyInput) { key ->
             if (!tearingDown) runner.submit { MediaKeys.sendNow("有线 #$id", key, session::sendInput) }
@@ -556,9 +600,44 @@ class ConnectionController(context: Context) {
 
     private fun onSessionEvent(current: Attempt, event: SessionEvent) {
         if (current !== attempt || current.finished) return
+        if (!current.tearingDown && current.config.fusionDesktop && (
+                event is SessionEvent.Authenticated ||
+                    event is SessionEvent.VideoNegotiated ||
+                    event is SessionEvent.VideoStarted
+                )
+        ) {
+            current.fusionController.activateIfFusion()
+        }
         apply(ConnectionSignal.Session(event))
         when (event) {
             is SessionEvent.ControlListening -> startWired(current, event.port)
+            SessionEvent.PeerDeviceInfoReceived -> current.listRequests.onDeviceInfo()
+            is SessionEvent.AppsListReceived -> {
+                current.fusionController.onAppsListReceived(event.data, event.receiptAction)
+                    ?.let { sendListReceipt(current, it) }
+                if (current.fusionController.listLoaded) current.listRequests.stop()
+            }
+            is SessionEvent.FusionSocketDataReceived -> {
+                current.fusionController.onSocketFrames(event.report).forEach { sendListReceipt(current, it) }
+                if (current.fusionController.listLoaded) current.listRequests.stop()
+            }
+            is SessionEvent.FusionSocketDiagnostic -> current.fusionController.onSocketStatus(event.message)
+            is SessionEvent.FusionManagementMessage ->
+                if (event.replyQueued && current.config.fusionDesktop) {
+                    current.fusionController.onReplyQueued(event.cmdId)
+                    current.listRequests.onReplyQueued(event.cmdId)
+                }
+            is SessionEvent.AppOperationResult ->
+                current.fusionController.on529Result(event.appPackage, event.respCode, event.description)
+            is SessionEvent.ScreenCastBackgroundChanged ->
+                if (current.config.fusionDesktop) {
+                    current.fusionController.on532BackgroundChanged(
+                        background = event.background,
+                        form = event.form,
+                        authorized = event.authorized,
+                        respCode = event.respCode,
+                    )
+                }
             is SessionEvent.VideoNegotiated -> {
                 current.touchNegotiated = event.video.touchInput
                 MediaKeys.negotiated(current.keys, event.video.keyInput)
@@ -572,6 +651,68 @@ class ConnectionController(context: Context) {
             SessionEvent.ProjectionPaused -> CarHome.onProjectionPaused("有线 #${current.id}")
             is SessionEvent.Ended -> if (current.tearingDown) maybeFinish(current) else teardown(current)
             else -> Unit
+        }
+    }
+
+    private fun sendApps528ListRequest(
+        current: Attempt,
+        trigger: String,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ) {
+        if (!current.config.fusionDesktop) return
+        val caller = current.identity.host.fullModel
+        current.fusionController.onRequestAttempt(trigger)
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching { current.session.sendAppsListRequest(caller, requestCode = requestCode) }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            val sent = outputs.any { it is SessionAction.Write }
+            Log.i(TAG, "第 ${current.id} 次连接请求 528 应用列表（$trigger，RequestCode=$requestCode）：${if (sent) "已排队" else "未发出"}")
+            outputs
+        }
+    }
+
+    private fun sendApp529Operation(
+        current: Attempt,
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ) {
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching { current.session.sendAppOperation(appPackage, action) }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            val sent = outputs.any { it is SessionAction.Write }
+            Log.i(TAG, "第 ${current.id} 次连接发送 529 打开 $appPackage（$action）：${if (sent) "已排队" else "未发出"}")
+            post {
+                if (attempt === current && !current.finished && !current.tearingDown) {
+                    current.fusionController.on529Queued(appPackage, sent)
+                }
+            }
+            outputs
+        }
+    }
+
+    private fun sendListReceipt(current: Attempt, action: String) {
+        if (!current.config.fusionDesktop) return
+        val payload = current.fusionController.receiptPayload(current.identity.host.fullModel, action)
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching {
+                    current.session.sendDeviceData(
+                        FusionDesktopProtocol.MODULE_MANAGEMENT,
+                        FusionDesktopProtocol.TYPE_APPS_LIST,
+                        payload,
+                    )
+                }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            Log.i(TAG, "第 ${current.id} 次连接发送 528 回执 ReceiptAction=$action：${if (outputs.any { it is SessionAction.Write }) "已排队" else "未发出"}")
+            outputs
         }
     }
 
@@ -685,6 +826,8 @@ class ConnectionController(context: Context) {
         if (current.tearingDown) return
         current.tearingDown = true
         current.inputReady = false
+        current.listRequests.stop()
+        current.fusionController.clear()
         MediaKeys.gone(current.keys)
         // 1. 协议层：链路还在时 TEARDOWN 才发得出去；会话已经结束时立即返回，否则最多阻塞几秒。
         current.runner.close()
