@@ -23,6 +23,9 @@ interface SessionLogic {
     /** 监听接受了一条连接，连接 id 是 [SessionAction.Listen.acceptId]；[remoteHost] 是对端 IPv4 文本。 */
     fun onAccepted(id: Int, remoteHost: String, nowMillis: Long): List<SessionOutput>
 
+    /** [SessionAction.Connect] 已先绑好车机源端口（用于必须先回源端口再 connect 的连接，例如融合 cmdId=5）。 */
+    fun onLocalPortBound(id: Int, localPort: Int, nowMillis: Long): List<SessionOutput> = emptyList()
+
     /** [SessionAction.Connect] 已连上。 */
     fun onConnected(id: Int, nowMillis: Long): List<SessionOutput>
 

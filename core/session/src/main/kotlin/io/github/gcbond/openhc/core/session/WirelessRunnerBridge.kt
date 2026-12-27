@@ -1,5 +1,6 @@
 package io.github.gcbond.openhc.core.session
 
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
 import io.github.gcbond.openhc.core.hisight.HiSightInput
@@ -60,6 +61,9 @@ class WirelessRunnerBridge(
     override fun onAccepted(id: Int, remoteHost: String, nowMillis: Long) =
         route(session.onAccepted(id, remoteHost, nowMillis))
 
+    override fun onLocalPortBound(id: Int, localPort: Int, nowMillis: Long) =
+        route(session.onLocalPortBound(id, localPort, nowMillis))
+
     override fun onConnected(id: Int, nowMillis: Long) = route(session.onConnected(id, nowMillis))
 
     override fun onData(id: Int, data: ByteArray, offset: Int, length: Int, nowMillis: Long) =
@@ -95,6 +99,23 @@ class WirelessRunnerBridge(
     /** 把车机麦克风采到的声音送给手机，见 [WirelessReceiverSession.sendMicAudio]；在协议线程上调用。 */
     fun sendMicAudio(data: ByteArray, offset: Int, length: Int, nowMillis: Long): List<SessionOutput> =
         route(session.sendMicAudio(data, offset, length, nowMillis))
+
+    /** 向 HiCar 手机发送 528 融合桌面应用列表请求；在协议线程上调用。 */
+    fun sendAppsListRequest(
+        requestCaller: String,
+        requestData: String = FusionDesktopProtocol.APPS_LIST_REQUEST_ALL,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ): List<SessionOutput> = route(session.sendAppsListRequest(requestCaller, requestData, requestCode))
+
+    /** 向 HiCar 手机发送 529 融合桌面应用操作指令；在协议线程上调用。 */
+    fun sendAppOperation(
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ): List<SessionOutput> = route(session.sendAppOperation(appPackage, action))
+
+    /** 在加密控制连接上发一条设备消息（528 回执等）；在协议线程上调用。 */
+    fun sendDeviceData(module: Long, type: Int, data: ByteArray): List<SessionOutput> =
+        route(session.sendDeviceData(module, type, data))
 
     private fun route(outputs: List<WirelessOutput>): List<SessionOutput> {
         backlog.addAll(outputs)

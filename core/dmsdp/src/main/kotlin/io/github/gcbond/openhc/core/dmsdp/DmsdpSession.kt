@@ -1082,6 +1082,8 @@ class DmsdpSession(
 
 /** 融合桌面协议在 module 1 上使用的消息类型与常用取值。 */
 object FusionDesktopProtocol {
+    const val MODULE_MANAGEMENT = 1L
+    const val TYPE_MANAGEMENT = 17
     const val TYPE_APPS_LIST = 528
     const val APPS_LIST_REQUEST_ALL = "all"
     const val APPS_LIST_REQUEST_CODE_NO_CACHE = -57

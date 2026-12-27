@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -186,6 +187,72 @@ class ReceiverSessionTest {
         assertSame(next, assertIs<SessionEvent.MirrorChanged>(event).state)
         d.stop()
         assertTrue(d.session.sendMirror(MirrorCommand.ENTER).isEmpty())
+    }
+
+    @Test
+    fun fusionSocketBindsSourcePortSendsCmd5AndReceivesDecrypted528Frame() {
+        val d = Driver(Synthetic.config(fusionDesktop = true))
+        d.toDeviceReady()
+        assertTrue(d.layers.dmsdpConfig!!.fusionManagement)
+        d.layers.dmsdp.onFeed = { channel, text ->
+            if (channel == DmsdpChannel.CONTROL && text == "fusion-port") {
+                listOf(DmsdpEvent.FusionSocketPortAnnounced("5", 45125, """{"cmdId":"5","port":45125}""", ""))
+            } else {
+                emptyList()
+            }
+        }
+        val announced = d.data(SessionChannel.DMSDP_CONTROL, "fusion-port")
+        assertTrue(announced.any { it.startsWith("event FusionSocketPortAnnounced") }, announced.toString())
+        val connect = assertNotNull(d.connects[SessionChannel.FUSION_APP_SOCKET])
+        assertEquals(45125, connect.port)
+        assertEquals(Synthetic.LOCAL_IP, connect.localHost)
+        assertEquals(30_000 to 59_999, connect.localPortMin to connect.localPortMax)
+
+        val bound = d.record(d.session.onLocalPortBound(connect.id, 34_567, d.now))
+        assertEquals(listOf("write DMSDP_CONTROL mgmt:1:17:{\"cmdId\":\"5\",\"port\":34567}"), bound.filter { it.startsWith("write") })
+        assertTrue(bound.any { "已绑车机源端口 34567" in it }, bound.toString())
+
+        val connected = d.record(d.session.onConnected(connect.id, d.now))
+        assertTrue(connected.any { "已连上" in it }, connected.toString())
+
+        val plain = """{"RequestAppResp":{"TotalNum":1,"App":[{"AppPackage":"com.example.map","AppName":"地图","AppIcon":[-119,80,78,71]}]}}"""
+        val frame = fusionGcmFrame(528, plain)
+        val dataOutputs = d.session.onData(connect.id, frame, 0, frame.size, d.now)
+        d.record(dataOutputs)
+        val received = dataOutputs.filterIsInstance<SessionEvent.FusionSocketDataReceived>().single()
+        assertEquals(528, received.report.frames.single().frameType)
+        assertEquals(plain, received.report.frames.single().bestTextAttempt()!!.plaintextText)
+
+        // 列表 socket 关闭/出错只影响它自己，不结束投屏会话。
+        val closed = d.record(d.session.onClosed(connect.id, d.now))
+        assertTrue(closed.none { it.startsWith("event Ended") }, closed.toString())
+        assertTrue(closed.any { "已关闭" in it }, closed.toString())
+        assertFalse(d.layers.calls.contains("hisight.shutdown"))
+        d.stop()
+    }
+
+    private fun fusionGcmFrame(type: Int, plain: String): ByteArray {
+        val iv = ByteArray(12) { (0xA0 + it).toByte() }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(Synthetic.KEY, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, iv),
+        )
+        val ct = cipher.doFinal(plain.encodeToByteArray())
+        val out = ByteArray(8 + iv.size + ct.size)
+        out[0] = (type ushr 24).toByte()
+        out[1] = (type ushr 16).toByte()
+        out[2] = (type ushr 8).toByte()
+        out[3] = type.toByte()
+        val len = ct.size
+        out[4] = (len ushr 24).toByte()
+        out[5] = (len ushr 16).toByte()
+        out[6] = (len ushr 8).toByte()
+        out[7] = len.toByte()
+        System.arraycopy(iv, 0, out, 8, iv.size)
+        System.arraycopy(ct, 0, out, 8 + iv.size, ct.size)
+        return out
     }
 
     @Test

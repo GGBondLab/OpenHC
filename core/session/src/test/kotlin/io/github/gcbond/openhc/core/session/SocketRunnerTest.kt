@@ -30,6 +30,7 @@ class SocketRunnerTest {
         var onStart: () -> List<SessionOutput> = { emptyList() }
         var onListen: (Int, Int) -> List<SessionOutput> = { _, _ -> emptyList() }
         var onAccept: (Int, String) -> List<SessionOutput> = { _, _ -> emptyList() }
+        var onBound: (Int, Int) -> List<SessionOutput> = { _, _ -> emptyList() }
         var onConnect: (Int) -> List<SessionOutput> = { emptyList() }
         var onBytes: (Int, ByteArray) -> List<SessionOutput> = { _, _ -> emptyList() }
         var onPacket: (Int, ByteArray) -> List<SessionOutput> = { _, _ -> emptyList() }
@@ -54,6 +55,8 @@ class SocketRunnerTest {
         override fun start(nowMillis: Long) = record("start") { onStart() }
         override fun onListening(id: Int, port: Int, nowMillis: Long) = record("listening $id") { onListen(id, port) }
         override fun onAccepted(id: Int, remoteHost: String, nowMillis: Long) = record("accepted $id $remoteHost") { onAccept(id, remoteHost) }
+        override fun onLocalPortBound(id: Int, localPort: Int, nowMillis: Long) =
+            record("local-bound $id $localPort") { onBound(id, localPort) }
         override fun onConnected(id: Int, nowMillis: Long) = record("connected $id") { onConnect(id) }
         override fun onData(id: Int, data: ByteArray, offset: Int, length: Int, nowMillis: Long) =
             record("data $id") { onBytes(id, data.copyOfRange(offset, offset + length)) }
@@ -180,6 +183,54 @@ class SocketRunnerTest {
             assertEquals(listOf<SessionChannel?>(null, SessionChannel.VIDEO), started.toList())
             assertNull(runner.failure)
         }
+    }
+
+    /** 融合 cmdId=5 建连：先在车机地址 30000..59999 绑源端口、回调 onLocalPortBound 并先写出回包，再 connect。 */
+    @Test
+    fun fusionConnectBindsSourcePortAndWritesReportBeforeConnecting() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { phone ->
+            val session = ScriptedSession()
+            val listenPort = Box<Int>()
+            val bound = Box<Int>()
+            session.onStart = { listOf(SessionAction.Listen(1, SessionChannel.CONTROL, "127.0.0.1", 0, 2)) }
+            session.onListen = { _, p ->
+                listenPort.set(p)
+                emptyList()
+            }
+            session.onAccept = { _, _ ->
+                listOf(
+                    SessionAction.Connect(
+                        id = 3,
+                        channel = SessionChannel.FUSION_APP_SOCKET,
+                        host = "127.0.0.1",
+                        port = phone.localPort,
+                        localHost = "127.0.0.1",
+                        localPortMin = 30_000,
+                        localPortMax = 59_999,
+                    ),
+                )
+            }
+            session.onBound = { _, port ->
+                bound.set(port)
+                listOf(SessionAction.Write(2, "cmd5".bytes()))
+            }
+            session.onConnect = { id -> session.end(SessionAction.Close(id), SessionAction.Close(1)) }
+            val runner = runner(session)
+            Socket("127.0.0.1", listenPort.get()).use { client ->
+                client.soTimeout = 5_000
+                assertEquals("cmd5", client.getInputStream().readExactly(4), "源端口回包要先写出")
+            }
+            phone.accept().use { peer ->
+                assertEquals(bound.get(), peer.port, "手机看到的来源端口就是先回给它的车机源端口")
+            }
+            assertTrue(runner.awaitTermination(5_000))
+            assertNull(runner.failure)
+            val calls = session.calls.toList()
+            val boundCall = calls.indexOf("local-bound 3 ${bound.get()}")
+            val connectedCall = calls.indexOf("connected 3")
+            assertTrue(boundCall >= 0 && connectedCall > boundCall, calls.toString())
+        }
+        assertNoThreadsLeft()
     }
 
     @Test

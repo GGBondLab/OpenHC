@@ -133,6 +133,7 @@ class SocketRunner(
     }
 
     private val queue = LinkedBlockingQueue<Input>()
+    private val localPortRandom = java.util.Random()
 
     /** 同步动作的结果（监听开好、写失败等），在当前这批动作执行完后、处理下一个外部输入之前交给会话。只在协议线程上用。 */
     private val immediate = java.util.ArrayDeque<() -> List<SessionOutput>>()
@@ -337,10 +338,33 @@ class SocketRunner(
 
     private fun connect(action: SessionAction.Connect) {
         val socket = Socket()
+        try {
+            socket.tcpNoDelay = true
+        } catch (e: IOException) {
+            // 个别平台不支持设套接字选项时照常连接。
+        }
+        val wantsSourcePort = action.localHost != null && action.localPortMin in 1..65535 &&
+            action.localPortMax in action.localPortMin..65535
+        if (wantsSourcePort) {
+            val bound = bindLocalPortInRange(socket, action.localHost!!, action.localPortMin, action.localPortMax)
+            if (bound == null) {
+                closeQuietly(socket)
+                val message = "在 ${action.localHost}:${action.localPortMin}..${action.localPortMax} 绑定源端口失败"
+                immediate.add { session.onIoError(action.id, message, now()) }
+                return
+            }
+            // 先让会话把源端口告诉对端（例如融合 cmdId=5 回包），写完再发起 connect。
+            execute(session.onLocalPortBound(action.id, bound, now()))
+        }
         val connection = ConnectionResource(action.id, socket, options.buffersPerConnection, options.readBufferBytes)
+        val connectTimeout = if (action.channel == SessionChannel.FUSION_APP_SOCKET) {
+            maxOf(options.connectTimeoutMillis, FUSION_SOCKET_CONNECT_TIMEOUT_MS)
+        } else {
+            options.connectTimeoutMillis
+        }
         val thread = newThread(action.channel, action.id) {
             try {
-                socket.connect(InetSocketAddress(InetAddress.getByName(action.host), action.port), options.connectTimeoutMillis)
+                socket.connect(InetSocketAddress(InetAddress.getByName(action.host), action.port), connectTimeout)
             } catch (e: IOException) {
                 if (!connection.closed.get()) {
                     post(Input.Failed(action.id, "连接 ${action.host}:${action.port} 失败：${describe(e)}"))
@@ -356,6 +380,26 @@ class SocketRunner(
             return
         }
         thread.start()
+    }
+
+    /** 在 [localHost] 的 [minPort]..[maxPort] 里随机挑一个空闲端口绑定，重试 [SOURCE_PORT_BIND_RETRIES] 次。 */
+    private fun bindLocalPortInRange(socket: Socket, localHost: String, minPort: Int, maxPort: Int): Int? {
+        val address = try {
+            InetAddress.getByName(localHost)
+        } catch (e: IOException) {
+            return null
+        }
+        val span = (maxPort - minPort + 1).coerceAtLeast(1)
+        repeat(SOURCE_PORT_BIND_RETRIES) {
+            val candidate = minPort + localPortRandom.nextInt(span)
+            try {
+                socket.bind(InetSocketAddress(address, candidate))
+                return socket.localPort
+            } catch (e: IOException) {
+                // 这个候选端口被占了，随机换一个再试。
+            }
+        }
+        return null
     }
 
     /**
@@ -665,6 +709,12 @@ class SocketRunner(
 
         /** 一个监听上被关掉的多余连接，最多记几条日志。 */
         const val MAX_REJECT_LOGS = 3
+
+        /** 融合列表 socket 绑定源端口时最多重试几次（每次随机挑一个候选端口）。 */
+        const val SOURCE_PORT_BIND_RETRIES = 1_000
+
+        /** 融合列表 socket 的 connect 超时（毫秒）：比普通连接宽一些。 */
+        const val FUSION_SOCKET_CONNECT_TIMEOUT_MS = 10_000
 
         fun now(): Long = System.nanoTime() / 1_000_000L
 
