@@ -142,6 +142,10 @@ class FusionDesktopControllerTest {
         assertEquals(FusionDesktopController.EXTERNAL_FOREGROUND_SOURCE, state.value!!.projectionSource, "旧连接 id 不影响")
         c.showOverlay(1)
         assertNull(state.value!!.projectionSource, "返回收回投屏层回图标墙")
+        c.on532BackgroundChanged(background = false)
+        assertEquals(FusionDesktopController.EXTERNAL_FOREGROUND_SOURCE, state.value!!.projectionSource)
+        c.onProjectionPaused()
+        assertNull(state.value!!.projectionSource, "手机暂停显示服务时只回融合图标墙")
 
         c.requestLaunch("com.example.map") { }
         c.on529Queued("com.example.map", sent = false)
