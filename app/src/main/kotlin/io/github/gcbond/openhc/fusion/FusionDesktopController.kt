@@ -189,6 +189,12 @@ internal class FusionDesktopController(
         update { it.copy(projectionSource = target, launchNotice = null) }
     }
 
+    /** 手机暂停显示服务：融合档只收回投屏层回图标墙，不把车机切回系统桌面。 */
+    fun onProjectionPaused() {
+        if (!enabled) return
+        if (presentation.value?.projectionSource != null || launching != null) returnToGrid(null)
+    }
+
     /** 返回/回退：收回投屏层，回到融合图标墙。 */
     fun showOverlay(id: Int) {
         if (id != attempt || !enabled) return

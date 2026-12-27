@@ -1268,7 +1268,9 @@ class WirelessController(
                 if (!current.tearingDown) MediaKeys.ready(app, current.keys)
             }
             is SessionEvent.DeviceSessionReady -> CarHome.onDeviceSessionReady()
-            SessionEvent.ProjectionPaused -> CarHome.onProjectionPaused("无线 #${current.id}")
+            SessionEvent.ProjectionPaused ->
+                if (current.config.fusionDesktop) current.fusionController.onProjectionPaused()
+                else CarHome.onProjectionPaused("无线 #${current.id}")
             else -> Unit
         }
     }
