@@ -59,6 +59,8 @@ class WirelessReceiverConfig(
     val phoneData: DmsdpConfig.PhoneData? = null,
     /** 请求手机镜像。实际是否选中见 [SessionEvent.MirrorChanged]。 */
     val mirror: Boolean = false,
+    /** 选择融合桌面档位：握手与 WiFi 阶段设备会话都按融合档声明。 */
+    val fusionDesktop: Boolean = false,
     /** 只在手机接受镜像后用于协商独立投屏的画布。 */
     val independentLayout: IndependentLayout = IndependentLayout.STANDARD,
 ) {
@@ -72,6 +74,7 @@ class WirelessReceiverConfig(
         deviceId = NearbySession.deviceId(identity.host, bluetoothAddress)
         require(authEnvelopeVersion.isNotEmpty()) { "authEnvelopeVersion 不能为空" }
         require(dayNight in ReceiverConfig.DAY_NIGHT_VALUES) { "dayNight 只能是 day / night / pending，实际 $dayNight" }
+        require(!(mirror && fusionDesktop)) { "手机镜像和融合桌面只能选一个" }
         if (pin != null) require(PinCodes.isValid(pin)) { "连接码必须是 6 位数字" }
         // WiFi 阶段的配置在会话途中才建；这里先用占位地址试建一遍，把显示参数等错误提前到启动时。
         wifiPhaseConfig(ReceiverConfig.WILDCARD)
@@ -105,11 +108,15 @@ class WirelessReceiverConfig(
         mic = mic,
         phoneData = phoneData,
         mirror = mirror,
+        fusionDesktop = fusionDesktop,
         independentLayout = independentLayout,
     )
 
     internal fun authConfig(pinCode: String): HiCarAuthConfig =
-        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pinCode, usbConnection = false, mirror = mirror)
+        HiCarAuthConfig(
+            identity.authService, deviceId, authEnvelopeVersion, pinCode,
+            usbConnection = false, mirror = mirror, fusionDesktop = fusionDesktop,
+        )
 
     /** 认证应答里回给手机的车机信息：连接能力（只无线 1，无线和 USB 都支持 3）、车型编号、品牌、当前昼夜。 */
     internal fun authDeviceInfo(): Map<String, String> = linkedMapOf(

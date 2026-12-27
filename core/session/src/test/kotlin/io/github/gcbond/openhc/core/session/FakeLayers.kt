@@ -54,6 +54,7 @@ internal object Synthetic {
         audio: AudioSettings? = null,
         dayNight: String = "pending",
         mirror: Boolean = false,
+        fusionDesktop: Boolean = false,
         independentLayout: IndependentLayout = IndependentLayout.STANDARD,
     ) = ReceiverConfig(
         identity = IDENTITY,
@@ -64,6 +65,7 @@ internal object Synthetic {
         authEnvelopeVersion = ENVELOPE_VERSION,
         dayNight = dayNight,
         mirror = mirror,
+        fusionDesktop = fusionDesktop,
         independentLayout = independentLayout,
         trustStore = InMemoryTrustStore(),
         controlBindHost = controlBindHost,

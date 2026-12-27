@@ -50,6 +50,7 @@ internal object WirelessSynthetic {
         supportsUsb: Boolean = true,
         dayNight: String = "pending",
         mirror: Boolean = false,
+        fusionDesktop: Boolean = false,
         independentLayout: IndependentLayout = IndependentLayout.STANDARD,
         display: DisplaySettings = DisplaySettings(1280, 720, 30, dpi = 160, density = 1.0),
     ) = WirelessReceiverConfig(
@@ -60,6 +61,7 @@ internal object WirelessSynthetic {
         supportsUsb = supportsUsb,
         dayNight = dayNight,
         mirror = mirror,
+        fusionDesktop = fusionDesktop,
         independentLayout = independentLayout,
         timeZone = TimeZone.getTimeZone("UTC"),
         wallClock = { 1_767_312_000_000L },
