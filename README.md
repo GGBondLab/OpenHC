@@ -1,8 +1,13 @@
-# OpenHC
+# OpenHC · 融合桌面实验分支
+
+> 本分支仅提供[实验源码](https://github.com/GGBondLab/OpenHC/archive/refs/heads/experimental/fusion-desktop.zip)，供开发者调试 [DongShull 提交的融合桌面功能](https://github.com/GGBondLab/OpenHC/pull/238)。[主分支](https://github.com/GGBondLab/OpenHC/tree/main)和现有安装包均不包含此功能。
+>
+> [从源码构建](#构建)后，在「设置 → 投屏模式」选择「融合桌面」，再重新连接手机。
+> 沿用 OpenHC 现有车型配置实车测试时，有线连接和视频显示正常，但未收到手机下发的应用列表。仅凭手机声明支持该桌面模式，无法确认能否获取列表。原因仍待验证。
 
 **兼容华为 HiCar 的开源车机端。** 装在比亚迪车机上，华为手机用数据线或无线投屏到车机屏幕。
 
-[下载安装包](https://github.com/GGBondLab/OpenHC/releases/latest) · [更新记录](CHANGELOG.md) · [常见问题](#常见问题) · [自行排查](#自行排查) · [从源码构建](#构建)
+[下载主线正式版](https://github.com/GGBondLab/OpenHC/releases/latest) · [更新记录](CHANGELOG.md) · [常见问题](#常见问题) · [自行排查](#自行排查) · [从源码构建](#构建)
 
 **OpenHC 免费发布**，安装包只在本仓库的 [Releases](https://github.com/GGBondLab/OpenHC/releases) 提供。卖安装包、收费代装的，都和本项目无关。
 
