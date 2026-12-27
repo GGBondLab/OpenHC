@@ -6,6 +6,7 @@ import io.github.gcbond.openhc.core.dmsdp.DmsdpAction
 import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
 import io.github.gcbond.openhc.core.dmsdp.DmsdpEvent
 import io.github.gcbond.openhc.core.dmsdp.DmsdpOutput
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.MirrorConfig
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
@@ -541,6 +542,31 @@ class ReceiverSession internal constructor(
         return session { out -> handleDmsdp(call(SessionLayer.DMSDP) { layer.sendDayNightMode(night) }, out) }
     }
 
+    /** 向 HiCar 手机发送 528 融合桌面应用列表请求（默认带 RequestCode=-57）；未加密或会话已结束时返回空列表。 */
+    fun sendAppsListRequest(
+        requestCaller: String,
+        requestData: String = FusionDesktopProtocol.APPS_LIST_REQUEST_ALL,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ): List<SessionOutput> {
+        if (ended) return emptyList()
+        val layer = dmsdp ?: return emptyList()
+        return session { out ->
+            handleDmsdp(call(SessionLayer.DMSDP) { layer.sendAppsListRequest(requestCaller, requestData, requestCode) }, out)
+        }
+    }
+
+    /** 向 HiCar 手机发送 529 融合桌面应用操作指令；未加密或会话已结束时返回空列表。 */
+    fun sendAppOperation(
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ): List<SessionOutput> {
+        if (ended) return emptyList()
+        val layer = dmsdp ?: return emptyList()
+        return session { out ->
+            handleDmsdp(call(SessionLayer.DMSDP) { layer.sendAppOperation(appPackage, action) }, out)
+        }
+    }
+
     // ---------------- nearby ----------------
 
     private fun handleNearby(outputs: List<NearbyOutput>, out: Out) {
@@ -736,6 +762,25 @@ class ReceiverSession internal constructor(
                         out.add(SessionEvent.ProjectionPaused)
                     }
                 }
+                is DmsdpEvent.AppsListReceived ->
+                    out.add(SessionEvent.AppsListReceived(o.data, o.rawPreview, o.receiptAction))
+                is DmsdpEvent.AppOperationResult ->
+                    out.add(SessionEvent.AppOperationResult(o.respCode, o.appPackage, o.description, o.rawPreview))
+                is DmsdpEvent.ScreenCastBackgroundChanged ->
+                    out.add(
+                        SessionEvent.ScreenCastBackgroundChanged(
+                            background = o.background,
+                            rawPreview = o.rawPreview,
+                            form = o.form,
+                            respCode = o.respCode,
+                            authorized = o.authorized,
+                            stringified = o.stringified,
+                        ),
+                    )
+                is DmsdpEvent.FusionManagementMessage ->
+                    out.add(SessionEvent.FusionManagementMessage(o.cmdId, o.rawPayload, o.rawBase64, o.replyQueued))
+                is DmsdpEvent.FusionSocketPortAnnounced ->
+                    out.add(SessionEvent.FusionSocketPortAnnounced(o.cmdId, o.port, o.rawPayload, o.rawBase64))
                 is DmsdpEvent -> diag(SessionLayer.DMSDP, o.toString(), out)
             }
         }
