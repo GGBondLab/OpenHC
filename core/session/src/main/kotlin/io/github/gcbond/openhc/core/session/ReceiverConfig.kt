@@ -88,6 +88,8 @@ class ReceiverConfig(
     val phoneData: DmsdpConfig.PhoneData? = null,
     /** 请求手机镜像。实际是否选中见 [SessionEvent.MirrorChanged]。 */
     val mirror: Boolean = false,
+    /** 选择融合桌面档位：握手声明 currentDesktop=2，设备会话启用融合管理通道和列表 socket。 */
+    val fusionDesktop: Boolean = false,
     /** 只在手机接受镜像后用于协商独立投屏的画布。 */
     val independentLayout: IndependentLayout = IndependentLayout.STANDARD,
 ) {
@@ -103,6 +105,7 @@ class ReceiverConfig(
         require(isIpv4(controlBindHost)) { "controlBindHost 必须是 IPv4 地址: $controlBindHost" }
         require(authEnvelopeVersion.isNotEmpty()) { "authEnvelopeVersion 不能为空" }
         require(dayNight in DAY_NIGHT_VALUES) { "dayNight 只能是 day / night / pending，实际 $dayNight" }
+        require(!(mirror && fusionDesktop)) { "手机镜像和融合桌面只能选一个" }
         // 各层配置在会话途中才创建；这里先用同样的参数试建一遍，把配置错误提前到启动时。
         if (mirror) require(display.width in 1..65535 && display.height in 1..65535) { "镜像画布宽高必须在 1..65535 内" }
         authConfig()
@@ -117,7 +120,7 @@ class ReceiverConfig(
     fun carInfo(): ByteArray = NearbySession.carInfo(identity.host, bluetoothAddress, localIp, controlPort)
 
     internal fun authConfig(): HiCarAuthConfig =
-        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pin, mirror = mirror)
+        HiCarAuthConfig(identity.authService, deviceId, authEnvelopeVersion, pin, mirror = mirror, fusionDesktop = fusionDesktop)
 
     internal fun dmsdpConfig(
         phoneIp: String,
@@ -144,6 +147,7 @@ class ReceiverConfig(
         phoneData = phoneData,
         phoneVersion = phoneVersion,
         mirror = negotiatedMirror,
+        fusionManagement = fusionDesktop,
     )
 
     /** 投屏能力：屏幕和允许的编码尺寸都取画布尺寸（编码尺寸不超过画布）。 */

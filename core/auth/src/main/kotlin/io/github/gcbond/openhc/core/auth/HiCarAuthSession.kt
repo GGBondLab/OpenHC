@@ -146,7 +146,12 @@ class HiCarAuthSession(
         // 同一认证连接可能重发握手，每次都要按这次声明的能力重新选择桌面。
         mirror = if (config.mirror) PhoneMirror.negotiate(body) else null
         val detail = deviceInfo(phone)
-        val info = CompactJson.writeStringMap(if (mirror == null) detail else detail + PhoneMirror.DESKTOP_INFO)
+        val infoMap = when {
+            mirror != null -> detail + PhoneMirror.DESKTOP_INFO
+            config.fusionDesktop -> detail + PhoneMirror.FUSION_DESKTOP_INFO
+            else -> detail
+        }
+        val info = CompactJson.writeStringMap(infoMap)
         val response = StringBuilder(envelopeHead(OPER_HANDSHAKE, info))
             .append(",\"usb_connection\":").append(config.usbConnection)
         // 无线时手机已经从二维码或用户输入拿到连接码，车机不下发。
@@ -244,12 +249,15 @@ class HiCarAuthConfig(
     val usbConnection: Boolean = true,
     /** 优先请求手机镜像。手机未声明相应桌面能力和屏幕尺寸时沿用默认桌面。 */
     val mirror: Boolean = false,
+    /** 选择融合桌面档位：握手应答里声明 currentDesktop=2、allDesktop=[2,3]。 */
+    val fusionDesktop: Boolean = false,
 ) {
     init {
         AccessoryAuthConfig.requireAuthId(selfAuthId, "selfAuthId")
         require(envelopeVersion.isNotEmpty()) { "envelopeVersion 不能为空" }
         if (pin != null) require(PinCodes.isValid(pin)) { "连接码必须是 6 位 ASCII 数字" }
         require(usbConnection || pin != null) { "无线认证必须给出当前连接码（二维码和屏幕上显示的那一个）" }
+        require(!(mirror && fusionDesktop)) { "手机镜像和融合桌面只能选一个" }
     }
 
     override fun toString(): String = "HiCarAuthConfig(pin=${if (pin == null) "自动生成" else "已指定"})"
