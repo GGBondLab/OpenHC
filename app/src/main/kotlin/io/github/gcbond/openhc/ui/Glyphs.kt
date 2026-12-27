@@ -51,6 +51,10 @@ internal object Glyphs {
         )
     }
     val Document by lazy { stroke("document", "M14 2H6v20h12V6z M14 2v4h4 M8 13h8 M8 17h5") }
+    val Home by lazy { stroke("home", "M3 11l9-8 9 8 M5 10v10h14V10 M10 20v-6h4v6") }
+    val Refresh by lazy {
+        stroke("refresh", "M20 11a8 8 0 0 0-14.9-3 M4 4v4h4 M4 13a8 8 0 0 0 14.9 3 M20 20v-4h-4")
+    }
 
     private fun stroke(name: String, path: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

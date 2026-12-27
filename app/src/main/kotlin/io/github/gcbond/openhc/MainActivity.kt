@@ -17,7 +17,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.gcbond.openhc.audio.MicPermission
 import io.github.gcbond.openhc.connection.CarHome
@@ -38,6 +43,7 @@ import io.github.gcbond.openhc.connection.ConnectionController
 import io.github.gcbond.openhc.connection.DeviceInfo
 import io.github.gcbond.openhc.connection.Notice
 import io.github.gcbond.openhc.connection.Phase
+import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.platform.log.Log
 import io.github.gcbond.openhc.platform.net.VpnConsent
 import io.github.gcbond.openhc.platform.usb.PhoneUsbMode
@@ -48,6 +54,8 @@ import io.github.gcbond.openhc.settings.PendingSetting
 import io.github.gcbond.openhc.settings.ReconnectReminder
 import io.github.gcbond.openhc.startup.BootStart
 import io.github.gcbond.openhc.startup.BootStartPolicy
+import io.github.gcbond.openhc.ui.FusionScreen
+import io.github.gcbond.openhc.ui.Glyphs
 import io.github.gcbond.openhc.ui.HomeActions
 import io.github.gcbond.openhc.ui.HomeScreen
 import io.github.gcbond.openhc.ui.OpenHcTheme
@@ -56,6 +64,7 @@ import io.github.gcbond.openhc.ui.applyDark
 import io.github.gcbond.openhc.ui.ProjectionScreen
 import io.github.gcbond.openhc.ui.ReconnectReminderDialog
 import io.github.gcbond.openhc.ui.SettingsScreen
+import io.github.gcbond.openhc.ui.TopBarButton
 import io.github.gcbond.openhc.ui.isSystemNight
 import io.github.gcbond.openhc.ui.WirelessActions
 import io.github.gcbond.openhc.ui.pendingSettingsSnapshot
@@ -385,6 +394,8 @@ private fun AppRoot(
     val wState by wireless.state.collectAsState()
     val wDecoder by wireless.decoder.collectAsState()
     val wTouchResets by wireless.touchResets.collectAsState()
+    val wiredFusion by controller.fusion.collectAsState()
+    val wirelessFusion by wireless.fusion.collectAsState()
     val wirelessProjecting = wState.phase == WirelessPhase.PROJECTING
     val wirelessWindow = wState.projection.mirror != null
     val wiredWindow = state.mirror != null
@@ -397,6 +408,17 @@ private fun AppRoot(
     val context = LocalContext.current
     val host = context.applicationContext as OpenHcApp
     val showingWindow = if (projectionWireless) wirelessWindow else wiredWindow
+    val activeWirelessFusion = wirelessFusion?.takeIf {
+        it.attempt == wState.attempt && (wirelessProjecting || wState.phase == WirelessPhase.CONNECTING)
+    }
+    val activeWiredFusion = wiredFusion?.takeIf {
+        it.attempt == state.attempt && (state.phase == Phase.PROJECTING || state.phase == Phase.CONNECTING)
+    }
+    val activeFusion = if (projectionWireless) activeWirelessFusion else activeWiredFusion
+    val fusionVideoReady = if (projectionWireless) wirelessProjecting else state.phase == Phase.PROJECTING
+    val fusionStreamStarted = if (projectionWireless) wState.projection.firstFrame else state.firstFrame
+    val fusionShowingProjection = activeFusion != null && activeFusion.projectionSource != null &&
+        fusionVideoReady && fusionStreamStarted
     // 进设置页时「下次连接才生效」各项的值；回首页时对比，正在进行的连接用不上的改动弹框提醒。
     var settingsOnEntry by remember { mutableStateOf<Map<PendingSetting, String>?>(null) }
     var reconnectReminder by remember { mutableStateOf<List<PendingSetting>>(emptyList()) }
@@ -412,21 +434,30 @@ private fun AppRoot(
         if (state.phase == Phase.PROJECTING) controller.sendDayNight(night)
         if (wState.phase == WirelessPhase.PROJECTING) wireless.sendDayNight(night)
     }
-    LaunchedEffect(state.phase, state.attempt, wState.phase, wState.attempt) {
+    LaunchedEffect(
+        state.phase,
+        state.attempt,
+        wState.phase,
+        wState.attempt,
+        activeWirelessFusion?.attempt,
+        activeWiredFusion?.attempt,
+    ) {
         when {
-            wirelessProjecting && autoShownWireless != wState.attempt -> {
+            (wirelessProjecting || activeWirelessFusion != null) && autoShownWireless != wState.attempt -> {
                 autoShownWireless = wState.attempt
                 projectionWireless = true
-                screen = if (wirelessWindow) Screen.HOME else Screen.PROJECTION
+                screen = if (activeWirelessFusion != null) Screen.PROJECTION else if (wirelessWindow) Screen.HOME else Screen.PROJECTION
             }
-            state.phase == Phase.PROJECTING && autoShownAttempt != state.attempt -> {
+            (state.phase == Phase.PROJECTING || activeWiredFusion != null) && autoShownAttempt != state.attempt -> {
                 autoShownAttempt = state.attempt
                 projectionWireless = false
-                screen = if (wiredWindow) Screen.HOME else Screen.PROJECTION
+                screen = if (activeWiredFusion != null) Screen.PROJECTION else if (wiredWindow) Screen.HOME else Screen.PROJECTION
             }
             // 投屏结束回首页（首页两栏各自写着结束原因）。
-            screen == Screen.PROJECTION && projectionWireless && !wirelessProjecting -> screen = Screen.HOME
-            screen == Screen.PROJECTION && !projectionWireless && state.phase != Phase.PROJECTING -> screen = Screen.HOME
+            screen == Screen.PROJECTION && projectionWireless && !wirelessProjecting && activeWirelessFusion == null ->
+                screen = Screen.HOME
+            screen == Screen.PROJECTION && !projectionWireless && state.phase != Phase.PROJECTING && activeWiredFusion == null ->
+                screen = Screen.HOME
             // 要输连接码时回首页，免得用户停在设置页看不到。
             state.phase == Phase.PAIRING && screen == Screen.SETTINGS -> screen = Screen.HOME
         }
@@ -447,9 +478,16 @@ private fun AppRoot(
         wireless.onSettingsClosed()
         screen = Screen.HOME
     }
-    // 返回键：设置页、投屏页都回首页；投屏时连接保持，可以再回到投屏画面。
+    // 返回键：设置页回首页；融合桌面揭开投屏层时先收回融合图标墙；其他投屏页回首页，连接保持。
     BackHandler(enabled = screen != Screen.HOME) {
-        if (screen == Screen.SETTINGS) closeSettings() else screen = Screen.HOME
+        when {
+            screen == Screen.SETTINGS -> closeSettings()
+            fusionShowingProjection -> {
+                val id = activeFusion!!.attempt
+                if (projectionWireless) wireless.fusionBackToGrid(id) else controller.fusionBackToGrid(id)
+            }
+            else -> screen = Screen.HOME
+        }
     }
 
     when (screen) {
@@ -488,6 +526,39 @@ private fun AppRoot(
         // 恢复保存过的导航状态时，也不能把悬浮窗的解码器再绑到 Activity。
         Screen.PROJECTION -> if (showingWindow) {
             LaunchedEffect(Unit) { screen = Screen.HOME }
+        } else if (activeFusion != null) {
+            if (!fusionShowingProjection) {
+                FusionScreen(
+                    state = activeFusion,
+                    onLaunchApp = { packageName ->
+                        if (projectionWireless) wireless.fusionLaunchApp(activeFusion.attempt, packageName)
+                        else controller.fusionLaunchApp(activeFusion.attempt, packageName)
+                    },
+                    onRefresh = {
+                        if (projectionWireless) wireless.fusionRefreshApps(activeFusion.attempt)
+                        else controller.fusionRefreshApps(activeFusion.attempt)
+                    },
+                    onBackHome = { screen = Screen.HOME },
+                )
+            } else {
+                val fusionState = if (projectionWireless) wState.projection else state
+                val fusionDecoder = if (projectionWireless) wDecoder else decoder
+                val fusionTouchResets = if (projectionWireless) wTouchResets else touchResets
+                val fusionInput: (HiSightInput) -> Unit =
+                    if (projectionWireless) wireless::sendInput else controller::sendInput
+                Box(Modifier.fillMaxSize()) {
+                    ProjectionScreen(fusionState, fusionDecoder, fusionTouchResets, onInput = fusionInput)
+                    TopBarButton(
+                        stringResource(R.string.fusion_back_to_grid),
+                        onClick = {
+                            if (projectionWireless) wireless.fusionBackToGrid(activeFusion.attempt)
+                            else controller.fusionBackToGrid(activeFusion.attempt)
+                        },
+                        glyph = Glyphs.Back,
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                    )
+                }
+            }
         } else if (projectionWireless) {
             ProjectionScreen(wState.projection, wDecoder, wTouchResets, onInput = wireless::sendInput)
         } else {

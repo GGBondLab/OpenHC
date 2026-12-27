@@ -39,7 +39,7 @@ internal fun pendingSettingsSnapshot(context: Context, settings: AppSettings): M
             PendingSetting.RESOLUTION -> settings.resolutionPercent.toString()
             PendingSetting.CLARITY -> ClarityPreferences(context).clarity.key
             PendingSetting.FULL_SCREEN -> settings.fullScreen.toString()
-            PendingSetting.PHONE_MIRROR -> settings.phoneMirrorEnabled.toString()
+            PendingSetting.PROJECTION_MODE -> settings.desktopMode.key
             PendingSetting.INDEPENDENT_LAYOUT -> settings.independentLayout.name
             PendingSetting.MEDIA_KEYS -> MediaKeyPreferences(context).enabled.toString()
             PendingSetting.BLUETOOTH_ADDRESS -> settings.manualBluetoothAddress.orEmpty()
@@ -66,7 +66,7 @@ private fun PendingSetting.label(): Int = when (this) {
     PendingSetting.RESOLUTION -> R.string.settings_resolution
     PendingSetting.CLARITY -> R.string.settings_clarity
     PendingSetting.FULL_SCREEN -> R.string.settings_full_screen
-    PendingSetting.PHONE_MIRROR -> R.string.settings_group_projection
+    PendingSetting.PROJECTION_MODE -> R.string.settings_group_projection
     PendingSetting.INDEPENDENT_LAYOUT -> R.string.settings_independent_layout
     PendingSetting.MEDIA_KEYS -> R.string.settings_media_keys
     PendingSetting.BLUETOOTH_ADDRESS -> R.string.settings_bt

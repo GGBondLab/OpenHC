@@ -301,7 +301,11 @@ object ConnectionReducer {
                 video = event.video?.let(VideoInfo::of) ?: state.video,
             )
             is SessionEvent.MirrorChanged -> state.copy(mirror = event.state, mirrorUnavailable = event.state == null)
-            is SessionEvent.Diagnostic, is SessionEvent.PhoneData -> state
+            is SessionEvent.Diagnostic, is SessionEvent.PhoneData,
+            is SessionEvent.AppsListReceived, is SessionEvent.AppOperationResult,
+            is SessionEvent.ScreenCastBackgroundChanged, is SessionEvent.FusionManagementMessage,
+            is SessionEvent.FusionSocketPortAnnounced, is SessionEvent.FusionSocketDataReceived,
+            is SessionEvent.FusionSocketDiagnostic, SessionEvent.PeerDeviceInfoReceived -> state
             // 回车机桌面由界面层处理（CarHome），连接状态不变。
             SessionEvent.ProjectionPaused -> state
             is SessionEvent.Ended -> stopping(state)

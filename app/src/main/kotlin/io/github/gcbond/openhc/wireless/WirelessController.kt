@@ -28,9 +28,11 @@ import io.github.gcbond.openhc.connection.withClarity
 import io.github.gcbond.openhc.core.common.identity.HostIdentity
 import io.github.gcbond.openhc.core.hisight.AccessUnit
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.BleAdvertisement
+import io.github.gcbond.openhc.core.session.SessionAction
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SocketRunner
 import io.github.gcbond.openhc.core.session.VideoParameters
@@ -39,6 +41,9 @@ import io.github.gcbond.openhc.core.session.WirelessEvent
 import io.github.gcbond.openhc.core.session.WirelessReceiverConfig
 import io.github.gcbond.openhc.core.session.WirelessReceiverSession
 import io.github.gcbond.openhc.core.session.WirelessRunnerBridge
+import io.github.gcbond.openhc.fusion.FusionDesktopController
+import io.github.gcbond.openhc.fusion.FusionListRequests
+import io.github.gcbond.openhc.fusion.FusionPresentation
 import io.github.gcbond.openhc.input.MediaKeys
 import io.github.gcbond.openhc.platform.bluetooth.BleBeacon
 import io.github.gcbond.openhc.platform.bluetooth.BluetoothStatus
@@ -159,6 +164,11 @@ class WirelessController(
 
     /** 每次加一，投屏视图就清一次本地触摸状态（回控刚就绪、或发送端报告状态对不上时）。 */
     val touchResets: StateFlow<Int> = mutableTouchResets.asStateFlow()
+
+    private val mutableFusion = MutableStateFlow<FusionPresentation?>(null)
+
+    /** 融合桌面状态（非融合档为 null），界面按它显示图标墙与投屏层。 */
+    internal val fusion: StateFlow<FusionPresentation?> = mutableFusion.asStateFlow()
 
     /** 前台服务应该在前台：有连接期间为 true。 */
     @Volatile
@@ -403,6 +413,30 @@ class WirelessController(
         }
     }
 
+    /** 融合桌面：点应用图标发 529，成功后揭开投屏层。 */
+    internal fun fusionLaunchApp(id: Int, appPackage: String) = post {
+        val current = attempt ?: return@post
+        if (current.id != id || current.tearingDown || current.finished || !current.config.fusionDesktop) return@post
+        current.fusionController.requestLaunch(appPackage) { sendApp529Operation(current, appPackage) }
+    }
+
+    /** 融合桌面：手动刷新 528 应用列表。 */
+    internal fun fusionRefreshApps(id: Int) = post {
+        val current = attempt ?: return@post
+        if (current.id != id || current.tearingDown || current.finished || !current.config.fusionDesktop) return@post
+        if (!current.listRequests.started && !current.fusionController.listLoaded) {
+            current.fusionController.notifyWaitingForHandshake()
+            return@post
+        }
+        sendApps528ListRequest(current, "手动刷新", FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE)
+    }
+
+    /** 融合桌面：返回/回退时收回投屏层，回到图标墙（连接保持）。 */
+    internal fun fusionBackToGrid(id: Int) = post {
+        val current = attempt ?: return@post
+        if (current.id == id) current.fusionController.showOverlay(id)
+    }
+
     /** 把车机当前的深浅模式（501）告诉手机，见 [io.github.gcbond.openhc.connection.ConnectionController.sendDayNight]。 */
     fun sendDayNight(night: Boolean) {
         val current = inputTarget ?: return
@@ -540,6 +574,7 @@ class WirelessController(
         }
         val fullScreen = settings.fullScreen
         val mirror = settings.phoneMirrorEnabled
+        val fusion = settings.fusionDesktopEnabled
         val display = try {
             DisplayArea.forConnection(app, settings, fullScreen, mirror)
         } catch (e: IllegalArgumentException) {
@@ -572,6 +607,7 @@ class WirelessController(
                 // 暂停手机信息同步，升级时也不读取旧版保存的媒体和导航开关。
                 phoneData = null,
                 mirror = mirror,
+                fusionDesktop = fusion,
                 independentLayout = settings.independentLayout,
             )
         } catch (e: IllegalArgumentException) {
@@ -954,7 +990,7 @@ class WirelessController(
     private inner class Attempt(
         val id: Int,
         val kind: Kind,
-        config: WirelessReceiverConfig,
+        val config: WirelessReceiverConfig,
         adapter: BluetoothAdapter,
         host: HostIdentity,
         beaconOptions: ReconnectBeacon.Options?,
@@ -981,6 +1017,16 @@ class WirelessController(
 
         val sink = ForwardingSink()
         val startedAt = SystemClock.elapsedRealtime()
+
+        /** 本次连接的融合桌面状态与控制（非融合档不启用）。 */
+        val fusionController = FusionDesktopController(id, config.fusionDesktop, mutableFusion)
+
+        /** 528 请求时序：101 后首发，拿不到列表时重试。 */
+        val listRequests = FusionListRequests(
+            schedule = { runnable, delay -> handler.postDelayed(runnable, delay) },
+            cancel = { runnable -> handler.removeCallbacks(runnable) },
+            request = { trigger -> sendApps528ListRequest(this@Attempt, trigger) },
+        )
 
         /** 仅调试构建的试验：这次连接期间拿着的 WiFi 低延迟锁（[DebugOverrides.holdWifiLowLatency]），收尾时放掉。 */
         var wifiLock: AutoCloseable? = null
@@ -1161,8 +1207,43 @@ class WirelessController(
 
     private fun onSessionEvent(current: Attempt, event: SessionEvent) {
         if (current !== attempt || current.finished) return
+        if (!current.tearingDown && current.config.fusionDesktop && (
+                event is SessionEvent.Authenticated ||
+                    event is SessionEvent.VideoNegotiated ||
+                    event is SessionEvent.VideoStarted
+                )
+        ) {
+            current.fusionController.activateIfFusion()
+        }
         apply(WirelessSignal.Session(event))
         when (event) {
+            SessionEvent.PeerDeviceInfoReceived -> if (current.config.fusionDesktop) current.listRequests.onDeviceInfo()
+            is SessionEvent.AppsListReceived -> {
+                current.fusionController.onAppsListReceived(event.data, event.receiptAction)
+                    ?.let { sendListReceipt(current, it) }
+                if (current.fusionController.listLoaded) current.listRequests.stop()
+            }
+            is SessionEvent.FusionSocketDataReceived -> {
+                current.fusionController.onSocketFrames(event.report).forEach { sendListReceipt(current, it) }
+                if (current.fusionController.listLoaded) current.listRequests.stop()
+            }
+            is SessionEvent.FusionSocketDiagnostic -> current.fusionController.onSocketStatus(event.message)
+            is SessionEvent.FusionManagementMessage ->
+                if (event.replyQueued && current.config.fusionDesktop) {
+                    current.fusionController.onReplyQueued(event.cmdId)
+                    current.listRequests.onReplyQueued(event.cmdId)
+                }
+            is SessionEvent.AppOperationResult ->
+                current.fusionController.on529Result(event.appPackage, event.respCode, event.description)
+            is SessionEvent.ScreenCastBackgroundChanged ->
+                if (current.config.fusionDesktop) {
+                    current.fusionController.on532BackgroundChanged(
+                        background = event.background,
+                        form = event.form,
+                        authorized = event.authorized,
+                        respCode = event.respCode,
+                    )
+                }
             // 投屏开始了才算连成功：记下这台手机，之后「自动连接手机」就会拨它。
             is SessionEvent.VideoStarted -> {
                 current.projected = true
@@ -1187,8 +1268,72 @@ class WirelessController(
                 if (!current.tearingDown) MediaKeys.ready(app, current.keys)
             }
             is SessionEvent.DeviceSessionReady -> CarHome.onDeviceSessionReady()
-            SessionEvent.ProjectionPaused -> CarHome.onProjectionPaused("无线 #${current.id}")
+            SessionEvent.ProjectionPaused ->
+                if (current.config.fusionDesktop) current.fusionController.onProjectionPaused()
+                else CarHome.onProjectionPaused("无线 #${current.id}")
             else -> Unit
+        }
+    }
+
+    private fun sendApps528ListRequest(
+        current: Attempt,
+        trigger: String,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ) {
+        if (!current.config.fusionDesktop) return
+        val caller = current.config.identity.host.fullModel
+        current.fusionController.onRequestAttempt(trigger)
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching { current.bridge.sendAppsListRequest(caller, requestCode = requestCode) }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            val sent = outputs.any { it is SessionAction.Write }
+            Log.i(TAG, "第 ${current.id} 次无线连接请求 528 应用列表（$trigger，RequestCode=$requestCode）：${if (sent) "已排队" else "未发出"}")
+            outputs
+        }
+    }
+
+    private fun sendApp529Operation(
+        current: Attempt,
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ) {
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching { current.bridge.sendAppOperation(appPackage, action) }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            val sent = outputs.any { it is SessionAction.Write }
+            Log.i(TAG, "第 ${current.id} 次无线连接发送 529 应用操作（$action）：${if (sent) "已排队" else "未发出"}")
+            post {
+                if (attempt === current && !current.finished && !current.tearingDown) {
+                    current.fusionController.on529Queued(appPackage, sent)
+                }
+            }
+            outputs
+        }
+    }
+
+    private fun sendListReceipt(current: Attempt, action: String) {
+        if (!current.config.fusionDesktop) return
+        val payload = current.fusionController.receiptPayload(current.config.identity.host.fullModel, action)
+        current.runner.submit {
+            val outputs = if (current === inputTarget && !current.tearingDown && !current.finished) {
+                runCatching {
+                    current.bridge.sendDeviceData(
+                        FusionDesktopProtocol.MODULE_MANAGEMENT,
+                        FusionDesktopProtocol.TYPE_APPS_LIST,
+                        payload,
+                    )
+                }.getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+            Log.i(TAG, "第 ${current.id} 次无线连接发送 528 回执 ReceiptAction=$action：${if (outputs.any { it is SessionAction.Write }) "已排队" else "未发出"}")
+            outputs
         }
     }
 
@@ -1247,6 +1392,8 @@ class WirelessController(
         if (current.tearingDown) return
         current.tearingDown = true
         current.inputReady = false
+        current.listRequests.stop()
+        current.fusionController.clear()
         MediaKeys.gone(current.keys)
         // 0. 先停广播：收尾可能要几秒，别让手机这时再按广播连过来。
         current.beacon?.stop("连接收尾")

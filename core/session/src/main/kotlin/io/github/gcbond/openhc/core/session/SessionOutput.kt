@@ -2,6 +2,7 @@ package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.auth.AuthFailure
 import io.github.gcbond.openhc.core.auth.AuthMode
+import io.github.gcbond.openhc.core.dmsdp.FusionAppSocketProbe
 import io.github.gcbond.openhc.core.dmsdp.KeepAliveMode
 import io.github.gcbond.openhc.core.dmsdp.MirrorState
 import io.github.gcbond.openhc.core.hisight.HiSightEndReason
@@ -51,6 +52,9 @@ enum class SessionChannel(val label: String) {
     VIRMODEM_MIC("通话上行连接"),
     /** 手机数据 TCP：车机从先绑好的本机端口去连手机给的端口；手机推媒体、导航等数据。 */
     PHONE_DATA("手机数据连接"),
+
+    /** 融合桌面应用列表加密 TCP（type=17 cmdId=5 通告的手机端口）；先绑车机源端口再连。 */
+    FUSION_APP_SOCKET("融合应用列表连接"),
 }
 
 /** 出事件或出错的那一层。 */
@@ -82,9 +86,25 @@ sealed class SessionAction : SessionOutput {
         override fun toString() = "Listen($id, ${channel.name}, $host:$port, 接受为 $acceptId)"
     }
 
-    /** 主动连接 [host]:[port] 作为连接 [id]：连上调 [SessionLogic.onConnected]，连不上调 [SessionLogic.onIoError]。 */
-    class Connect(override val id: Int, val channel: SessionChannel, val host: String, val port: Int) : SessionAction() {
-        override fun toString() = "Connect($id, ${channel.name}, $host:$port)"
+    /**
+     * 主动连接 [host]:[port] 作为连接 [id]：连上调 [SessionLogic.onConnected]，连不上调 [SessionLogic.onIoError]。
+     * [localHost] 非空且 [localPortMin]..[localPortMax] 合法时，执行器先在 [localHost] 上挑这个范围内的源端口绑定，
+     * 绑定成功先调 [SessionLogic.onLocalPortBound] 并执行它返回的动作（例如回发 cmdId=5 源端口），再发起 connect。
+     */
+    class Connect(
+        override val id: Int,
+        val channel: SessionChannel,
+        val host: String,
+        val port: Int,
+        val localHost: String? = null,
+        val localPortMin: Int = 0,
+        val localPortMax: Int = 0,
+    ) : SessionAction() {
+        override fun toString() = if (localHost != null && localPortMin > 0) {
+            "Connect($id, ${channel.name}, $localHost:[$localPortMin..$localPortMax] → $host:$port)"
+        } else {
+            "Connect($id, ${channel.name}, $host:$port)"
+        }
     }
 
     /**
@@ -218,6 +238,11 @@ sealed class SessionEvent : SessionOutput {
         override fun toString() = "DeviceSessionReady($keepAlive)"
     }
 
+    /** 收到手机的设备信息 101（信息正文不放进事件，避免日志输出手机标识）。融合列表请求按它计时。 */
+    object PeerDeviceInfoReceived : SessionEvent() {
+        override fun toString() = "PeerDeviceInfoReceived"
+    }
+
     /** 手机通告了投屏控制端口，开始连投屏。 */
     class ProjectionRequested(val port: Int) : SessionEvent() {
         override fun toString() = "ProjectionRequested($port)"
@@ -244,6 +269,74 @@ sealed class SessionEvent : SessionOutput {
      */
     object ProjectionPaused : SessionEvent() {
         override fun toString() = "ProjectionPaused"
+    }
+
+    /** 手机发来的 DMSDP 528 列表数据。[receiptAction] 是报文里带的 ReceiptAction（如有）。 */
+    class AppsListReceived(
+        val data: ByteArray,
+        val rawPreview: String,
+        val receiptAction: String? = null,
+    ) : SessionEvent() {
+        override fun toString() = "AppsListReceived(${data.size} 字节, receiptAction=${receiptAction ?: "-"})"
+    }
+
+    /** 手机发来的 529 融合桌面应用操作回包（RespCode 100000 成功，100001/100002 失败）。 */
+    class AppOperationResult(
+        val respCode: Int?,
+        val appPackage: String?,
+        val description: String?,
+        val rawPreview: String,
+    ) : SessionEvent() {
+        override fun toString() = "AppOperationResult(respCode=$respCode)"
+    }
+
+    /** 手机发来的 532 融合桌面投屏前后台/授权通知（ProjectAction / AuthorizedData 双形态）。 */
+    class ScreenCastBackgroundChanged(
+        val background: Boolean?,
+        val rawPreview: String,
+        val form: String? = null,
+        val respCode: String? = null,
+        val authorized: Boolean? = null,
+        val stringified: Boolean = false,
+    ) : SessionEvent() {
+        override fun toString() =
+            "ScreenCastBackgroundChanged(form=$form, background=$background, authorized=$authorized, respCode=$respCode, stringified=$stringified)"
+    }
+
+    /** 融合档 module=1 / type=17 管理通道消息（全文文本 + Base64 留痕）。 */
+    class FusionManagementMessage(
+        val cmdId: String?,
+        val rawPayload: String,
+        val rawBase64: String,
+        /** 仅本次处理实际排入应答时为 true，重复的命令不算。 */
+        val replyQueued: Boolean = false,
+    ) : SessionEvent() {
+        override fun toString() = "FusionManagementMessage(cmdId=$cmdId, chars=${rawPayload.length})"
+    }
+
+    /** 融合档 module=1 / type=17 cmdId="5" 应用列表 socket 端口通告。 */
+    class FusionSocketPortAnnounced(
+        val cmdId: String,
+        val port: Int?,
+        val rawPayload: String,
+        val rawBase64: String,
+    ) : SessionEvent() {
+        override fun toString() = "FusionSocketPortAnnounced(cmdId=$cmdId, port=$port)"
+    }
+
+    /** 融合应用列表加密 socket 收到的数据与逐帧解密报告（解析明文由上层做）。 */
+    class FusionSocketDataReceived(
+        val cmdId: String,
+        val port: Int,
+        val report: FusionAppSocketProbe.FeedReport,
+    ) : SessionEvent() {
+        override fun toString() =
+            "FusionSocketDataReceived(cmdId=$cmdId, port=$port, chunk=${report.rawChunkBytes}B, frames=${report.frames.size})"
+    }
+
+    /** 融合应用列表加密 socket 的诊断消息（绑定、连上、关闭、解析异常）；不影响投屏主流程。 */
+    class FusionSocketDiagnostic(val message: String) : SessionEvent() {
+        override fun toString() = "FusionSocketDiagnostic($message)"
     }
 
     /**

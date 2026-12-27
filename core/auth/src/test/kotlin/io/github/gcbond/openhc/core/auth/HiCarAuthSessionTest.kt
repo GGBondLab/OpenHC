@@ -128,6 +128,41 @@ class HiCarAuthSessionTest {
     }
 
     @Test
+    fun fusionDesktopDeclaresCurrent2AndAll23InHandshakeReply() {
+        val seed = Vectors.string(Vectors.scenario("pair"), "carSeed")
+        val store = InMemoryTrustStore()
+        val session = HiCarAuthSession(
+            HiCarAuthConfig(Synthetic.SERVICE, Synthetic.CAR_ID, "example", Synthetic.PIN, fusionDesktop = true),
+            AccessoryAuthenticatorFactory { config -> KotlinAccessoryAuthenticator.factory(store, SequenceRandom(seed)).create(config) },
+            SecureRandom(),
+        ) { carInfo }
+        val reply = session.feed(bytes(handshake(true))).sentText().single()
+        val detail = Json.parseToJsonElement(reply).jsonObject.getValue("data").jsonPrimitive.content
+        val obj = Json.parseToJsonElement(detail).jsonObject
+        val desktop = obj.getValue("DESKTOP_INFO_KEY").jsonPrimitive
+        assertTrue(desktop.isString)
+        assertEquals("""{"currentDesktop":2,"allDesktop":[2,3]}""", desktop.content)
+        assertEquals("true", obj.getValue("ENABLE_INTEGRATION").jsonPrimitive.content)
+        assertFailsWith<IllegalArgumentException> {
+            HiCarAuthConfig(Synthetic.SERVICE, Synthetic.CAR_ID, "example", Synthetic.PIN, mirror = true, fusionDesktop = true)
+        }
+    }
+
+    @Test
+    fun classicDesktopDoesNotDeclareDesktopInfo() {
+        val store = InMemoryTrustStore()
+        val session = HiCarAuthSession(
+            HiCarAuthConfig(Synthetic.SERVICE, Synthetic.CAR_ID, "example", Synthetic.PIN),
+            AccessoryAuthenticatorFactory { config -> KotlinAccessoryAuthenticator.factory(store, SequenceRandom(Vectors.string(Vectors.scenario("pair"), "carSeed"))).create(config) },
+            SecureRandom(),
+        ) { carInfo }
+        val reply = session.feed(bytes(handshake(true))).sentText().single()
+        val detail = Json.parseToJsonElement(reply).jsonObject.getValue("data").jsonPrimitive.content
+        assertFalse("DESKTOP_INFO_KEY" in Json.parseToJsonElement(detail).jsonObject)
+        assertFalse("ENABLE_INTEGRATION" in Json.parseToJsonElement(detail).jsonObject)
+    }
+
+    @Test
     fun trustedReconnectThroughEnvelopes() {
         val store = pairedStore()
         val s = session(store, Vectors.string(Vectors.scenario("sts"), "carSeed"), pin = null)

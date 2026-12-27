@@ -1,6 +1,8 @@
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.auth.PhoneMirror
+import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
+import io.github.gcbond.openhc.core.dmsdp.DmsdpEvent
 import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
@@ -236,6 +238,45 @@ class WirelessReceiverSessionTest {
         val write = assertIs<SessionAction.Write>(bridge.sendMirror(MirrorCommand.ENTER).single())
         assertEquals(d.idOf(SessionChannel.DMSDP_CONTROL), write.id)
         assertEquals("mirror:ENTER", write.bytes.text())
+    }
+
+    @Test
+    fun fusionSocketWiringCrossesWirelessPhaseAndBridgeForwardsCommands() {
+        val d = Driver(config = WirelessSynthetic.config(fusionDesktop = true))
+        assertTrue(d.config.authConfig(WirelessSynthetic.PIN).fusionDesktop)
+        d.toWifiConnected()
+        assertTrue(d.layers.wifiConfig!!.fusionDesktop)
+        d.data(SessionChannel.CONTROL, "dmsdp?")
+        d.listening(SessionChannel.DMSDP_SESSION, 40200)
+        d.accepted(SessionChannel.DMSDP_SESSION)
+        assertTrue(d.layers.wifi.dmsdpConfig!!.fusionManagement)
+        d.data(SessionChannel.DMSDP_SESSION, "nego")
+        d.listening(SessionChannel.DMSDP_CONTROL, 40201)
+        d.accepted(SessionChannel.DMSDP_CONTROL)
+        d.data(SessionChannel.DMSDP_CONTROL, "crypto")
+        d.layers.wifi.dmsdp.onFeed = { channel, text ->
+            if (channel == DmsdpChannel.CONTROL && text == "fusion-port") {
+                listOf(DmsdpEvent.FusionSocketPortAnnounced("5", 45125, """{"cmdId":"5","port":45125}""", ""))
+            } else {
+                emptyList()
+            }
+        }
+        val announced = d.data(SessionChannel.DMSDP_CONTROL, "fusion-port")
+        assertTrue(announced.any { it.startsWith("event FusionSocketPortAnnounced") }, announced.toString())
+        val connect = assertIs<SessionAction.Connect>(d.connects[SessionChannel.FUSION_APP_SOCKET])
+        assertEquals(d.layers.wifiConfig!!.localIp, connect.localHost)
+        assertEquals(30_000 to 59_999, connect.localPortMin to connect.localPortMax)
+
+        val bridge = WirelessRunnerBridge(d.session) {}
+        val bound = bridge.onLocalPortBound(connect.id, 34_567, d.now)
+        assertTrue(
+            bound.any { it is SessionAction.Write && it.bytes.text() == "mgmt:1:17:{\"cmdId\":\"5\",\"port\":34567}" },
+            bound.toString(),
+        )
+        val list = bridge.sendAppsListRequest("ABCDEF", requestCode = -57)
+        assertTrue(list.any { it is SessionAction.Write && it.bytes.text() == "528:ABCDEF:all:-57" }, list.toString())
+        val op = bridge.sendAppOperation("com.example.map")
+        assertTrue(op.any { it is SessionAction.Write && it.bytes.text() == "529:start:com.example.map" }, op.toString())
     }
 
     @Test

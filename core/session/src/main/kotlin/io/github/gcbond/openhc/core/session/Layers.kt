@@ -8,6 +8,7 @@ import io.github.gcbond.openhc.core.dmsdp.DmsdpChannel
 import io.github.gcbond.openhc.core.dmsdp.DmsdpConfig
 import io.github.gcbond.openhc.core.dmsdp.DmsdpOutput
 import io.github.gcbond.openhc.core.dmsdp.DmsdpSession
+import io.github.gcbond.openhc.core.dmsdp.FusionDesktopProtocol
 import io.github.gcbond.openhc.core.dmsdp.MirrorCommand
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
@@ -119,6 +120,22 @@ internal interface DmsdpLayer {
     /** 把车机当前的深浅模式告诉手机。 */
     fun sendDayNightMode(night: Boolean): List<DmsdpOutput> = emptyList()
 
+    /** 向 HiCar 手机发送 528 融合桌面应用列表请求。 */
+    fun sendAppsListRequest(
+        requestCaller: String,
+        requestData: String = FusionDesktopProtocol.APPS_LIST_REQUEST_ALL,
+        requestCode: Int? = FusionDesktopProtocol.APPS_LIST_REQUEST_CODE_NO_CACHE,
+    ): List<DmsdpOutput> = emptyList()
+
+    /** 向 HiCar 手机发送 529 融合桌面应用操作指令。 */
+    fun sendAppOperation(
+        appPackage: String,
+        action: String = FusionDesktopProtocol.APP_OP_ACTION_START,
+    ): List<DmsdpOutput> = emptyList()
+
+    /** 在加密控制连接上发一条设备消息（融合管理通道回包、528 回执等）。 */
+    fun sendDeviceData(module: Long, type: Int, data: ByteArray): List<DmsdpOutput> = emptyList()
+
     fun sendMirror(command: MirrorCommand): List<DmsdpOutput> = emptyList()
 
     /** 手机数据连接的本机端口绑好了。 */
@@ -190,6 +207,12 @@ internal class ProductionLayers(
                 session.sendMicAudio(data, offset, length, nowMillis)
             override fun sendAudioFocus(change: CarAudioFocus) = session.sendAudioFocus(change)
             override fun sendDayNightMode(night: Boolean) = session.sendDayNightMode(night)
+            override fun sendAppsListRequest(requestCaller: String, requestData: String, requestCode: Int?) =
+                session.sendAppsListRequest(requestCaller, requestData, requestCode)
+            override fun sendAppOperation(appPackage: String, action: String) =
+                session.sendAppOperation(appPackage, action)
+            override fun sendDeviceData(module: Long, type: Int, data: ByteArray) =
+                session.sendDeviceData(module, type, data)
             override fun sendMirror(command: MirrorCommand) = session.sendMirror(command)
             override fun phoneDataBound(port: Int) = session.phoneDataBound(port)
             override fun phoneDataFailed(reason: String) = session.phoneDataFailed(reason)

@@ -6,6 +6,7 @@ import io.github.gcbond.openhc.connection.BluetoothAddressPolicy
 import io.github.gcbond.openhc.connection.BluetoothSource
 import io.github.gcbond.openhc.connection.DisplayPlan
 import io.github.gcbond.openhc.core.dmsdp.IndependentLayout
+import io.github.gcbond.openhc.core.session.DesktopMode
 import io.github.gcbond.openhc.startup.BootStart
 import java.security.SecureRandom
 
@@ -16,13 +17,19 @@ class AppSettings(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    internal var phoneMirror: Boolean
-        get() = prefs.getBoolean(KEY_PHONE_MIRROR, false)
-        set(value) = prefs.edit { putBoolean(KEY_PHONE_MIRROR, value) }
+    /** 投屏模式：HiCar 桌面 / 融合桌面 / 手机镜像。下次连接生效。 */
+    var desktopMode: DesktopMode
+        get() = prefs.getString(KEY_DESKTOP_MODE, null)?.let(DesktopMode::fromKey)
+            ?: if (prefs.getBoolean(KEY_PHONE_MIRROR_LEGACY, false)) DesktopMode.MIRROR else DesktopMode.CLASSIC
+        set(value) = prefs.edit { putString(KEY_DESKTOP_MODE, value.key) }
 
     /** 连接时重查权限。即使系统允许后台打开界面，显示镜像小窗也始终需要悬浮窗权限。 */
     val phoneMirrorEnabled: Boolean
-        get() = phoneMirror && BootStart.canDrawOverlays(app)
+        get() = desktopMode == DesktopMode.MIRROR && BootStart.canDrawOverlays(app)
+
+    /** 融合桌面不需要额外权限。 */
+    val fusionDesktopEnabled: Boolean
+        get() = desktopMode == DesktopMode.FUSION
 
     /** 下次打开镜像窗口时读取。 */
     var expandIndependent: Boolean
@@ -129,7 +136,8 @@ class AppSettings(context: Context) {
         const val KEY_USB_ATTACH_ACCEPTED = "usb_attach_accepted"
         const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         const val KEY_FULL_SCREEN = "full_screen"
-        const val KEY_PHONE_MIRROR = "phone_mirror"
+        const val KEY_DESKTOP_MODE = "projection_mode"
+        const val KEY_PHONE_MIRROR_LEGACY = "phone_mirror"
         const val KEY_EXPAND_INDEPENDENT = "expand_independent"
         const val KEY_INDEPENDENT_LAYOUT = "independent_layout"
         const val KEY_DARK_THEME = "dark_theme"

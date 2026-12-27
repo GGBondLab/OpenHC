@@ -12,7 +12,7 @@ class ReconnectReminderTest {
     private val base = mapOf(
         PendingSetting.CLARITY to "standard",
         PendingSetting.UI_SCALE to "100",
-        PendingSetting.PHONE_MIRROR to "false",
+        PendingSetting.PROJECTION_MODE to "classic",
         PendingSetting.INDEPENDENT_LAYOUT to IndependentLayout.STANDARD.name,
         PendingSetting.WIRELESS_MODE to "direct",
         PendingSetting.SCAN_PAUSE to "false",
@@ -43,11 +43,12 @@ class ReconnectReminderTest {
     }
 
     @Test
-    fun changingPhoneMirrorNeedsReconnectForBothTransports() {
-        val on = after(PendingSetting.PHONE_MIRROR to "true")
-        val expected = listOf(PendingSetting.PHONE_MIRROR)
-        assertEquals(expected, ReconnectReminder.changed(base, on, wiredActive = true, wirelessActive = false))
-        assertEquals(expected, ReconnectReminder.changed(on, base, wiredActive = false, wirelessActive = true))
+    fun changingProjectionModeNeedsReconnectForBothTransports() {
+        val mirror = after(PendingSetting.PROJECTION_MODE to "mirror")
+        val fusion = after(PendingSetting.PROJECTION_MODE to "fusion")
+        val expected = listOf(PendingSetting.PROJECTION_MODE)
+        assertEquals(expected, ReconnectReminder.changed(base, mirror, wiredActive = true, wirelessActive = false))
+        assertEquals(expected, ReconnectReminder.changed(mirror, fusion, wiredActive = false, wirelessActive = true))
     }
 
     @Test
@@ -59,14 +60,14 @@ class ReconnectReminderTest {
 
     @Test
     fun independentLayoutOnlyNeedsReconnectWhenMirroringIsSelected() {
-        val enabled = PendingSetting.PHONE_MIRROR to "true"
+        val enabled = PendingSetting.PROJECTION_MODE to "mirror"
         val compact = PendingSetting.INDEPENDENT_LAYOUT to IndependentLayout.COMPACT.name
         val expected = listOf(PendingSetting.INDEPENDENT_LAYOUT)
         assertEquals(expected, ReconnectReminder.changed(after(enabled), after(enabled, compact), true, false))
         assertEquals(expected, ReconnectReminder.changed(after(enabled, compact), after(enabled), false, true))
         assertTrue(ReconnectReminder.changed(base, after(compact), true, false).isEmpty())
         assertTrue(ReconnectReminder.changed(after(enabled), after(enabled, compact), false, false).isEmpty())
-        assertEquals(listOf(PendingSetting.PHONE_MIRROR), ReconnectReminder.changed(after(enabled), after(compact), true, false))
+        assertEquals(listOf(PendingSetting.PROJECTION_MODE), ReconnectReminder.changed(after(enabled), after(compact), true, false))
     }
 
     @Test
